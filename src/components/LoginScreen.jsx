@@ -7,16 +7,10 @@ import {
   ShieldCheck,
   ArrowRight,
   AlertCircle,
-  Phone,
 } from 'lucide-react';
-import { apiLogin, apiSignup } from '../lib/db';
+import { apiLogin } from '../lib/db';
 
-export default function LoginScreen({ hasAdmins, onAuthenticated }) {
-  const [tab, setTab] = useState(hasAdmins ? 'signin' : 'signup');
-
-  const [firstName, setFirstName] = useState('');
-  const [surname, setSurname] = useState('');
-  const [phone, setPhone] = useState('');
+export default function LoginScreen({ onAuthenticated }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -29,30 +23,6 @@ export default function LoginScreen({ hasAdmins, onAuthenticated }) {
     setLoading(true);
 
     try {
-      if (tab === 'signup') {
-        if (!firstName.trim() || !username.trim()) {
-          setError('Please enter your Name and Username.');
-          return;
-        }
-        if (password.trim().length < 4) {
-          setError('Password must be at least 4 characters.');
-          return;
-        }
-        const res = await apiSignup({
-          firstName: firstName.trim(),
-          surname: surname.trim(),
-          phone: phone.trim(),
-          username: username.trim().toLowerCase(),
-          password: password.trim(),
-        });
-        if (!res.ok) {
-          setError(res.error || 'Could not create Admin account.');
-          return;
-        }
-        onAuthenticated(res.user, res.mode, true);
-        return;
-      }
-
       const res = await apiLogin({
         username: username.trim().toLowerCase(),
         password,
@@ -61,7 +31,7 @@ export default function LoginScreen({ hasAdmins, onAuthenticated }) {
         setError(res.error || 'Invalid username or password.');
         return;
       }
-      onAuthenticated(res.user, res.mode, false);
+      onAuthenticated(res.user, res.mode);
     } finally {
       setLoading(false);
     }
@@ -110,47 +80,14 @@ export default function LoginScreen({ hasAdmins, onAuthenticated }) {
           </div>
         </div>
 
-        {/* RIGHT FORM — SIGN IN / SIGN UP */}
+        {/* RIGHT FORM — ADMIN SIGN IN ONLY (NO PUBLIC SIGN UP) */}
         <div className="lg:col-span-6 p-8 sm:p-10 flex flex-col justify-center bg-white">
           <div className="max-w-sm w-full mx-auto">
-            <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl text-xs font-bold mb-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('signin');
-                  setError('');
-                }}
-                className={`py-2.5 rounded-lg transition cursor-pointer ${
-                  tab === 'signin'
-                    ? 'bg-[#0D254F] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('signup');
-                  setError('');
-                }}
-                className={`py-2.5 rounded-lg transition cursor-pointer ${
-                  tab === 'signup'
-                    ? 'bg-[#0D254F] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Sign Up
-              </button>
-            </div>
-
             <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              {tab === 'signin' ? 'Sign In' : 'Create Admin Account'}
+              Admin Sign In
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              {tab === 'signin'
-                ? 'Enter your Admin username and password.'
-                : 'Register a new Selwyns Admin account.'}
+              Enter your Selwyns Admin username and password.
             </p>
 
             {error && (
@@ -160,57 +97,9 @@ export default function LoginScreen({ hasAdmins, onAuthenticated }) {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-              {tab === 'signup' && (
-                <>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        placeholder="First name"
-                        className="w-full px-3 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Surname <span className="font-normal text-slate-400">(optional)</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={surname}
-                        onChange={(e) => setSurname(e.target.value)}
-                        placeholder="Last name"
-                        className="w-full px-3 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Mobile Number
-                    </label>
-                    <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="04xx xxx xxx"
-                        className="w-full pl-10 pr-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Username
                 </label>
                 <div className="relative">
@@ -227,7 +116,7 @@ export default function LoginScreen({ hasAdmins, onAuthenticated }) {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Password
                 </label>
                 <div className="relative">
@@ -255,14 +144,14 @@ export default function LoginScreen({ hasAdmins, onAuthenticated }) {
                 disabled={loading}
                 className="w-full py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-950/20 transition cursor-pointer mt-2 disabled:opacity-60"
               >
-                {loading
-                  ? 'Please wait...'
-                  : tab === 'signin'
-                  ? 'Sign In'
-                  : 'Sign Up & Enter'}{' '}
+                {loading ? 'Signing in...' : 'Sign In'}{' '}
                 <ArrowRight className="w-4 h-4 text-sky-300" />
               </button>
             </form>
+
+            <p className="mt-6 text-[11px] text-slate-400 text-center">
+              Accounts are created and managed internally by the Selwyns Admin team.
+            </p>
           </div>
         </div>
       </div>

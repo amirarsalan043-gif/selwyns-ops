@@ -95,53 +95,10 @@ export async function apiLogin({ username, password }) {
       e.role === 'Admin' &&
       (e.username?.toLowerCase() === clean || e.name.toLowerCase() === clean)
   );
-  if (!match) return { ok: false, error: 'Admin account not found. Click Sign Up.' };
+  if (!match) return { ok: false, error: 'Invalid username or password.' };
   if (match.password !== password) return { ok: false, error: 'Incorrect password.' };
   localStorage.setItem(LOCAL_SESSION_KEY, match.id);
   return { ok: true, user: match, mode: 'local' };
-}
-
-export async function apiSignup({ firstName, surname, phone, username, password }) {
-  try {
-    const r = await fetchJson('/api/auth/signup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ firstName, surname, phone, username, password }),
-    });
-    if (r.apiAvailable) {
-      if (r.ok) return { ok: true, user: r.data.user, mode: 'cloudflare-d1' };
-      return { ok: false, error: r.data?.error || 'Sign up failed.' };
-    }
-  } catch {
-    // fallback below
-  }
-
-  // Local dev fallback
-  const shared = readLocalShared();
-  const cleanUser = username.trim().toLowerCase();
-  if ((shared.employees || []).some((e) => e.username?.toLowerCase() === cleanUser)) {
-    return { ok: false, error: 'That username is already taken.' };
-  }
-  const newAdmin = {
-    id: `emp-${Date.now()}`,
-    firstName: firstName.trim(),
-    surname: surname.trim(),
-    name: `${firstName.trim()} ${surname.trim()}`.trim().toUpperCase(),
-    username: cleanUser,
-    password: password.trim(),
-    phone: phone.trim(),
-    role: 'Admin',
-    active: true,
-    todayAvailability: 'Available',
-    weeklyAvail: { Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false },
-    availNote: '',
-  };
-  writeLocalShared({
-    ...shared,
-    employees: [newAdmin, ...(shared.employees || [])],
-  });
-  localStorage.setItem(LOCAL_SESSION_KEY, newAdmin.id);
-  return { ok: true, user: newAdmin, mode: 'local' };
 }
 
 export async function apiLogout() {

@@ -77,7 +77,6 @@ export default function App() {
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
 
   const [authChecked, setAuthChecked] = useState(false);
-  const [hasAdmins, setHasAdmins] = useState(true);
   const [currentUser, setCurrentUser] = useState(null);
 
   const [hydrated, setHydrated] = useState(false);
@@ -103,7 +102,6 @@ export default function App() {
     checkAuthSession().then((res) => {
       if (!mounted) return;
       setStorageSource(res.mode);
-      setHasAdmins(res.hasAdmins);
       if (res.authenticated && res.user) {
         setCurrentUser(res.user);
       }
@@ -206,11 +204,10 @@ export default function App() {
 
   const ecoTeam = [];
 
-  const handleAuthenticated = (user, mode, isSignup) => {
+  const handleAuthenticated = (user, mode) => {
     setStorageSource(mode);
     setCurrentUser(user);
-    setHasAdmins(true);
-    setActiveTab(isSignup ? 'staff' : 'roster');
+    setActiveTab('roster');
     showToast(`Signed in as ${user.name}.`);
   };
 
@@ -261,7 +258,7 @@ export default function App() {
   if (!currentUser) {
     return (
       <>
-        <LoginScreen hasAdmins={hasAdmins} onAuthenticated={handleAuthenticated} />
+        <LoginScreen onAuthenticated={handleAuthenticated} />
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 bg-[#0B1F3A] text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-blue-800/70 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />

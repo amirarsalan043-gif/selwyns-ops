@@ -291,7 +291,7 @@ async function handleLogin(request, env) {
     .first();
 
   if (!row) {
-    return json({ error: 'Admin account not found. Check your username or Sign Up.' }, 401);
+    return json({ error: 'Invalid username or password.' }, 401);
   }
 
   const check = await verifyPassword(password, row.password);
@@ -330,75 +330,10 @@ async function handleLogin(request, env) {
   );
 }
 
-async function handleSignup(request, env) {
-  await ensureSchema(env.DB);
-  const {
-    firstName = '',
-    surname = '',
-    phone = '',
-    username = '',
-    password = '',
-  } = await request.json();
-
-  const cleanFirst = firstName.trim();
-  const cleanSur = surname.trim();
-  const cleanUser = username.trim().toLowerCase();
-
-  if (!cleanFirst || !cleanUser || password.trim().length < 4) {
-    return json(
-      { error: 'Please enter your Name, Username, and a password (min 4 chars).' },
-      400
-    );
-  }
-
-  const exists = await env.DB.prepare(
-    'SELECT id FROM employees WHERE LOWER(username) = ? LIMIT 1'
-  )
-    .bind(cleanUser)
-    .first();
-
-  if (exists) {
-    return json(
-      { error: 'That username is already taken. Try another or switch to Sign In.' },
-      409
-    );
-  }
-
-  const id = `emp-${Date.now()}`;
-  const fullName = `${cleanFirst} ${cleanSur}`.trim().toUpperCase();
-  const hashed = await hashPassword(password.trim());
-  const defaultWeek = JSON.stringify({
-    Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false,
-  });
-
-  await env.DB.prepare(
-    `INSERT INTO employees
-      (id, first_name, surname, name, username, password, phone, role, active, today_availability, weekly_avail, avail_note)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'Admin', 1, 'Available', ?, '')`
-  )
-    .bind(id, cleanFirst, cleanSur, fullName, cleanUser, hashed, phone.trim(), defaultWeek)
-    .run();
-
-  const token = await signSessionToken(
-    { userId: id, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 },
-    env
-  );
-
+async function handleSignup() {
   return json(
-    {
-      ok: true,
-      user: {
-        id,
-        firstName: cleanFirst,
-        surname: cleanSur,
-        name: fullName,
-        username: cleanUser,
-        phone: phone.trim(),
-        role: 'Admin',
-      },
-    },
-    201,
-    { 'Set-Cookie': makeSessionCookie(token, request) }
+    { error: 'Public sign up is disabled. Only an existing Selwyns Admin can create new accounts.' },
+    403
   );
 }
 
@@ -714,7 +649,7 @@ export default {
           return await handleLogin(request, env);
         }
         if (url.pathname === '/api/auth/signup' && request.method === 'POST') {
-          return await handleSignup(request, env);
+          return await handleSignup();
         }
         if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
           return json(
