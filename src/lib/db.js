@@ -137,13 +137,15 @@ export async function loadWorkspace(dateIso) {
       timeOffRequests: shared.timeOffRequests || [],
       runs: day.runs || [],
       issues: day.issues || [],
+      ecoPlan: day.ecoPlan || { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' },
+      standbyIds: day.standbyIds || [],
     },
     error: null,
   };
 }
 
 export async function saveWorkspace(payload) {
-  const { dateIso, employees, trucks, serviceBookings, timeOffRequests, runs, issues } = payload;
+  const { dateIso, employees, trucks, serviceBookings, timeOffRequests, runs, issues, ecoPlan, standbyIds } = payload;
 
   try {
     const r = await fetchJson('/api/workspace', {
@@ -164,7 +166,7 @@ export async function saveWorkspace(payload) {
   try {
     localStorage.setItem(
       `${LOCAL_DAY_PREFIX}${dateIso}`,
-      JSON.stringify({ runs, issues })
+      JSON.stringify({ runs, issues, ecoPlan, standbyIds })
     );
   } catch {
     // ignore

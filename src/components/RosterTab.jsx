@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Truck,
   Plus,
@@ -12,21 +12,32 @@ import {
   MapPin,
   ExternalLink,
   ArrowRight,
+  Leaf,
+  UserCheck,
+  X,
+  Send,
 } from 'lucide-react';
 import {
   WAVE_TIMES,
   isWorkableAvailability,
   getEffectiveAvailability,
   formatWhatsAppMention,
+  formatWhatsAppDigits,
   generateRunId,
 } from '../data/initialData';
 import SearchableSelect from './SearchableSelect';
+
+const EMPTY_ECO = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' };
 
 export default function RosterTab({
   dateIso,
   dateLabel,
   runs,
   setRuns,
+  ecoPlan = EMPTY_ECO,
+  setEcoPlan,
+  standbyIds = [],
+  setStandbyIds,
   employees,
   trucks,
   standby,
@@ -35,17 +46,50 @@ export default function RosterTab({
   showToast,
 }) {
   const [mentionFormat, setMentionFormat] = useState('intl'); // 'intl' (@614...) | 'local' (@04...)
-  const [copied, setCopied] = useState(false);
+  const [chatTab, setChatTab] = useState('main'); // 'main' | 'eco' | 'standby'
+  const [selectedStandbyId, setSelectedStandbyId] = useState('');
+  const [standbyDmNote, setStandbyDmNote] = useState(
+    'Please keep your phone handy from 6:00AM in case we need cover today.'
+  );
+  const [copiedKey, setCopiedKey] = useState('');
 
   const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
   const truckById = Object.fromEntries(trucks.map((t) => [t.id, t]));
 
-  const usedTruckIds = new Set(runs.map((r) => r.truckId).filter(Boolean));
+  const ecoEmpIds = Array.isArray(ecoPlan?.employeeIds) ? ecoPlan.employeeIds : [];
+  const ecoTruckIds = Array.isArray(ecoPlan?.truckIds) ? ecoPlan.truckIds : [];
+  const cleanStandbyIds = Array.isArray(standbyIds) ? standbyIds : [];
+
+  const ecoMembers = ecoEmpIds.map((id) => empById[id]).filter(Boolean);
+  const ecoTrucks = ecoTruckIds.map((id) => truckById[id]).filter(Boolean);
+  const standbyMembers = cleanStandbyIds.map((id) => empById[id]).filter(Boolean);
+
+  // Keep selectedStandbyId pointing at a valid standby person
+  useEffect(() => {
+    if (standbyMembers.length === 0) {
+      if (selectedStandbyId) setSelectedStandbyId('');
+      return;
+    }
+    if (!standbyMembers.some((m) => m.id === selectedStandbyId)) {
+      setSelectedStandbyId(standbyMembers[0].id);
+    }
+  }, [standbyMembers, selectedStandbyId]);
+
+  // Global exclusion across Main Runs, Eco Team, and Standby
+  const usedTruckIds = new Set(
+    [...runs.map((r) => r.truckId), ...ecoTruckIds].filter(Boolean)
+  );
   const usedPersonIds = new Set(
-    runs.flatMap((r) => [r.driverId, r.offsiderId]).filter(Boolean)
+    [
+      ...runs.flatMap((r) => [r.driverId, r.offsiderId]),
+      ...ecoEmpIds,
+      ...cleanStandbyIds,
+    ].filter(Boolean)
   );
 
   const availableTrucksPool = trucks.filter((t) => t.status === 'Available');
+  const ecoTrucksPool = trucks.filter((t) => t.status !== 'In Workshop');
+
   const unassignedTrucksCount = availableTrucksPool.filter(
     (t) => !usedTruckIds.has(t.id)
   ).length;
@@ -56,9 +100,8 @@ export default function RosterTab({
       e.active &&
       isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests))
   );
-  const unassignedStaffCount = workableStaffPool.filter(
-    (e) => !usedPersonIds.has(e.id)
-  ).length;
+  const freeStaffPool = workableStaffPool.filter((e) => !usedPersonIds.has(e.id));
+  const freeEcoTrucksPool = ecoTrucksPool.filter((t) => !usedTruckIds.has(t.id));
 
   const getTruckOptionsForRun = (currentTruckId) => {
     const cur = truckById[currentTruckId];
@@ -78,6 +121,7 @@ export default function RosterTab({
     return list;
   };
 
+  // --- Main Runs Handlers ---
   const updateRun = (runId, field, value) => {
     setRuns((prev) =>
       prev.map((r) => (r.id === runId ? { ...r, [field]: value } : r))
@@ -135,7 +179,68 @@ export default function RosterTab({
     showToast(`Removed ${rego} — truck and crew returned to available list.`);
   };
 
-  const buildGroupMessage = () => {
+  // --- Eco Team Handlers (flexible N members + M trucks) ---
+  const updateEcoField = (field, value) => {
+    setEcoPlan((prev) => ({
+      ...EMPTY_ECO,
+      ...(prev || {}),
+      [field]: value,
+    }));
+  };
+
+  const addEcoMember = (empId) => {
+    if (!empId || ecoEmpIds.includes(empId)) return;
+    setEcoPlan((prev) => ({
+      ...EMPTY_ECO,
+      ...(prev || {}),
+      employeeIds: [...(prev?.employeeIds || []), empId],
+    }));
+    const emp = empById[empId];
+    if (emp) showToast(`Added ${emp.name} to Eco Team.`);
+  };
+
+  const removeEcoMember = (empId) => {
+    setEcoPlan((prev) => ({
+      ...EMPTY_ECO,
+      ...(prev || {}),
+      employeeIds: (prev?.employeeIds || []).filter((id) => id !== empId),
+    }));
+  };
+
+  const addEcoTruck = (truckId) => {
+    if (!truckId || ecoTruckIds.includes(truckId)) return;
+    setEcoPlan((prev) => ({
+      ...EMPTY_ECO,
+      ...(prev || {}),
+      truckIds: [...(prev?.truckIds || []), truckId],
+    }));
+    const trk = truckById[truckId];
+    if (trk) showToast(`Assigned ${trk.rego} to Eco Team.`);
+  };
+
+  const removeEcoTruck = (truckId) => {
+    setEcoPlan((prev) => ({
+      ...EMPTY_ECO,
+      ...(prev || {}),
+      truckIds: (prev?.truckIds || []).filter((id) => id !== truckId),
+    }));
+  };
+
+  // --- Standby Handlers ---
+  const addStandbyMember = (empId) => {
+    if (!empId || cleanStandbyIds.includes(empId)) return;
+    setStandbyIds((prev) => [...(prev || []), empId]);
+    setSelectedStandbyId(empId);
+    const emp = empById[empId];
+    if (emp) showToast(`Added ${emp.name} to Standby.`);
+  };
+
+  const removeStandbyMember = (empId) => {
+    setStandbyIds((prev) => (prev || []).filter((id) => id !== empId));
+  };
+
+  // --- WhatsApp Message Builders ---
+  const buildMainGroupMessage = () => {
     if (runs.length === 0) {
       return `🚛 *SELWYNS DAILY ROSTER*\n📅 *${dateLabel.toUpperCase()}*\n━━━━━━━━━━━━━━━━━━━━\nAdd truck runs on the left to generate your WhatsApp Group message with @mentions.`;
     }
@@ -180,22 +285,89 @@ export default function RosterTab({
     return lines.join('\n');
   };
 
-  const handleCopyGroupMessage = async () => {
-    const text = buildGroupMessage();
+  const buildEcoChatMessage = () => {
+    if (ecoMembers.length === 0 && ecoTrucks.length === 0) {
+      return `🌿 *SELWYNS ECO TEAM ROSTER*\n📅 *${dateLabel.toUpperCase()}*\n━━━━━━━━━━━━━━━━━━━━\nAdd Eco Team members and trucks in the Eco Team section on the left to generate the Eco chat message.`;
+    }
+    const lines = [
+      `🌿 *SELWYNS ECO TEAM ROSTER*`,
+      `📅 *${dateLabel.toUpperCase()}*`,
+      `⏰ *Start:* ${ecoPlan?.wave || '6:00AM'}`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+    ];
+
+    lines.push(`👷 *Eco Team (${ecoMembers.length}):*`);
+    if (ecoMembers.length === 0) {
+      lines.push(`• TBD`);
+    } else {
+      ecoMembers.forEach((m) => {
+        const tag = m.phone ? ` ${formatWhatsAppMention(m.phone, mentionFormat)}` : '';
+        lines.push(`• ${m.name}${tag}`);
+      });
+    }
+
+    lines.push('');
+    lines.push(`🚛 *Assigned Trucks (${ecoTrucks.length}):*`);
+    if (ecoTrucks.length === 0) {
+      lines.push(`• None assigned yet`);
+    } else {
+      ecoTrucks.forEach((t) => {
+        lines.push(`• *${t.rego}* (${t.type})`);
+      });
+    }
+
+    if (ecoPlan?.notes?.trim()) {
+      lines.push('');
+      lines.push(`📝 *Notes:* ${ecoPlan.notes.trim()}`);
+    }
+
+    lines.push(`━━━━━━━━━━━━━━━━━━━━`);
+    lines.push(`Please confirm your shift in the Eco chat.`);
+    return lines.join('\n');
+  };
+
+  const activeStandbyEmp =
+    standbyMembers.find((m) => m.id === selectedStandbyId) || standbyMembers[0] || null;
+
+  const buildStandbyDmMessage = (emp) => {
+    if (!emp) {
+      return `Add staff to the Standby section on the left to generate individual Standby DM messages.`;
+    }
+    const firstName = emp.name.trim().split(/\s+/)[0] || emp.name;
+    const lines = [
+      `Hi ${firstName} 👋`,
+      '',
+      `You are on *STANDBY* for *Selwyns Transport* on *${dateLabel}*.`,
+    ];
+    if (standbyDmNote.trim()) {
+      lines.push('', standbyDmNote.trim());
+    }
+    lines.push('', `Please reply to confirm you received this message. Thanks! 🚛`);
+    return lines.join('\n');
+  };
+
+  const copyMessage = async (text, key, successMsg) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      showToast('Copied roster with @numbers! Paste straight into WhatsApp Group.');
-      setTimeout(() => setCopied(false), 2600);
+      setCopiedKey(key);
+      showToast(successMsg);
+      setTimeout(() => setCopiedKey(''), 2600);
     } catch {
       showToast('Could not auto-copy — select the preview text and press Cmd/Ctrl+C.');
     }
   };
 
-  const assignedCrewCount = runs.reduce(
-    (cnt, r) => cnt + (r.driverId ? 1 : 0) + (r.offsiderId ? 1 : 0),
-    0
-  );
+  const assignedCrewCount =
+    runs.reduce((cnt, r) => cnt + (r.driverId ? 1 : 0) + (r.offsiderId ? 1 : 0), 0) +
+    ecoMembers.length;
+
+  const activeStandbyDigits = activeStandbyEmp?.phone
+    ? formatWhatsAppDigits(activeStandbyEmp.phone)
+    : '';
+  const activeStandbyDmText = buildStandbyDmMessage(activeStandbyEmp);
+  const standbyWaUrl = activeStandbyDigits
+    ? `https://wa.me/${activeStandbyDigits}?text=${encodeURIComponent(activeStandbyDmText)}`
+    : '';
 
   return (
     <div className="space-y-6">
@@ -213,7 +385,9 @@ export default function RosterTab({
           <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
             {runs.length}
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">{assignedCrewCount} crew assigned</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {assignedCrewCount} crew · {ecoTrucks.length} eco trucks
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
@@ -228,7 +402,9 @@ export default function RosterTab({
           <div className="text-2xl font-black text-emerald-600 mt-2 tabular-nums">
             {unassignedTrucksCount}
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">of {availableTrucksPool.length} available</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            of {availableTrucksPool.length} available
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
@@ -241,9 +417,11 @@ export default function RosterTab({
             </span>
           </div>
           <div className="text-2xl font-black text-blue-700 mt-2 tabular-nums">
-            {unassignedStaffCount}
+            {freeStaffPool.length}
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">Sick / Leave / RDO hidden</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {standbyMembers.length} standby · Off hidden
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
@@ -256,318 +434,813 @@ export default function RosterTab({
             </span>
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2">$0 / mo</div>
-          <div className="text-xs text-slate-500 mt-0.5">Copy-paste with @numbers</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            Main · Eco Chat · Standby DM
+          </div>
         </div>
       </div>
 
       {/* Main Split */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* LEFT: RUN CARDS */}
-        <div className="xl:col-span-7 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Truck &amp; Crew Allocations ({runs.length})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Once a truck, driver, or offsider is selected, they disappear from other dropdowns.
-              </p>
-            </div>
-            <button
-              onClick={addNewRun}
-              className="px-3.5 py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition"
-            >
-              <Plus className="w-4 h-4 text-sky-300" /> Add Truck Run
-            </button>
-          </div>
-
-          {trucks.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 mx-auto flex items-center justify-center">
-                <Truck className="w-6 h-6" />
+        {/* LEFT COLUMN: MAIN RUNS + ECO TEAM + STANDBY */}
+        <div className="xl:col-span-7 space-y-6">
+          {/* 1. MAIN TRUCK RUNS */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Truck &amp; Crew Allocations ({runs.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Once a truck or employee is assigned to a run, Eco Team, or Standby, they disappear from other dropdowns.
+                </p>
               </div>
-              <h3 className="font-extrabold text-slate-900 text-base">
-                Start by Adding Your Fleet &amp; Staff
-              </h3>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                All sample data has been cleared. Add your Selwyns trucks and employees (with their mobile numbers) in <strong>Staff, Fleet &amp; Admins</strong>, then come back here to build your daily roster.
-              </p>
-              <button
-                onClick={onGoToStaff}
-                className="px-4 py-2.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
-              >
-                Go to Staff &amp; Fleet <ArrowRight className="w-4 h-4 text-sky-300" />
-              </button>
-            </div>
-          ) : runs.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 mx-auto flex items-center justify-center">
-                <Plus className="w-6 h-6" />
-              </div>
-              <h3 className="font-extrabold text-slate-900 text-base">
-                No Runs Rostered for {dateLabel}
-              </h3>
-              <p className="text-xs text-slate-500">
-                Click <strong>Add Truck Run</strong> to assign your first truck, driver, and offsider.
-              </p>
               <button
                 onClick={addNewRun}
-                className="px-4 py-2.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition"
               >
-                <Plus className="w-4 h-4 text-sky-300" /> Add First Truck Run
+                <Plus className="w-4 h-4 text-sky-300" /> Add Truck Run
               </button>
             </div>
-          ) : (
-            <div className="space-y-3">
-              {runs.map((r, idx) => {
-                const truckOpts = getTruckOptionsForRun(r.truckId);
-                const driverOpts = getStaffOptionsForSlot(r.driverId);
-                const offsiderOpts = getStaffOptionsForSlot(r.offsiderId);
 
-                return (
-                  <div
-                    key={r.id}
-                    className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-blue-300/80 transition"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 mb-3 border-b border-slate-100">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 font-mono font-bold text-[10.5px]"
-                          title="Unique Run ID"
-                        >
-                          {r.id}
-                        </span>
+            {trucks.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 mx-auto flex items-center justify-center">
+                  <Truck className="w-6 h-6" />
+                </div>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  Start by Adding Your Fleet &amp; Staff
+                </h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  All sample data has been cleared. Add your Selwyns trucks and employees (with their mobile numbers) in{' '}
+                  <strong>Staff, Fleet &amp; Admins</strong>, then come back here to build your daily roster.
+                </p>
+                <button
+                  onClick={onGoToStaff}
+                  className="px-4 py-2.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  Go to Staff &amp; Fleet <ArrowRight className="w-4 h-4 text-sky-300" />
+                </button>
+              </div>
+            ) : runs.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-700 mx-auto flex items-center justify-center">
+                  <Plus className="w-5 h-5" />
+                </div>
+                <h3 className="font-extrabold text-slate-900 text-sm">
+                  No Main Runs Rostered for {dateLabel}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Click <strong>Add Truck Run</strong> to assign your first truck, driver, and offsider.
+                </p>
+                <button
+                  onClick={addNewRun}
+                  className="px-4 py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-sky-300" /> Add First Truck Run
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {runs.map((r) => {
+                  const truckOpts = getTruckOptionsForRun(r.truckId);
+                  const driverOpts = getStaffOptionsForSlot(r.driverId);
+                  const offsiderOpts = getStaffOptionsForSlot(r.offsiderId);
 
-                        <div className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">
-                          <Clock className="w-3.5 h-3.5 text-blue-700" />
-                          <select
-                            value={r.wave}
-                            onChange={(e) => updateRun(r.id, 'wave', e.target.value)}
-                            className="bg-transparent text-xs font-bold text-blue-950 outline-none cursor-pointer"
+                  return (
+                    <div
+                      key={r.id}
+                      className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-blue-300/80 transition"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 mb-3 border-b border-slate-100">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 font-mono font-bold text-[10.5px]"
+                            title="Unique Run ID"
                           >
-                            {WAVE_TIMES.map((w) => (
-                              <option key={w} value={w}>{w}</option>
-                            ))}
-                          </select>
+                            {r.id}
+                          </span>
+
+                          <div className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">
+                            <Clock className="w-3.5 h-3.5 text-blue-700" />
+                            <select
+                              value={r.wave}
+                              onChange={(e) => updateRun(r.id, 'wave', e.target.value)}
+                              className="bg-transparent text-xs font-bold text-blue-950 outline-none cursor-pointer"
+                            >
+                              {WAVE_TIMES.map((w) => (
+                                <option key={w} value={w}>{w}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <SearchableSelect
+                            dark
+                            value={r.truckId}
+                            onChange={(val) => updateRun(r.id, 'truckId', val)}
+                            placeholder="Select Truck"
+                            searchPlaceholder="Search rego..."
+                            options={truckOpts.map((t) => ({
+                              value: t.id,
+                              label: `${t.rego} · ${t.type}`,
+                              sublabel: t.status !== 'Available' ? t.status : undefined,
+                            }))}
+                          />
                         </div>
 
-                        <SearchableSelect
-                          dark
-                          value={r.truckId}
-                          onChange={(val) => updateRun(r.id, 'truckId', val)}
-                          placeholder="Select Truck"
-                          searchPlaceholder="Search rego..."
-                          options={truckOpts.map((t) => ({
-                            value: t.id,
-                            label: `${t.rego} · ${t.type}`,
-                            sublabel: t.status !== 'Available' ? t.status : undefined,
-                          }))}
-                        />
+                        <div className="flex items-center gap-2.5">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={r.adhoc}
+                              onChange={(e) => updateRun(r.id, 'adhoc', e.target.checked)}
+                              className="accent-blue-700 rounded"
+                            />
+                            Adhoc
+                          </label>
+                          <button
+                            onClick={() => removeRun(r.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
+                            title="Remove run"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2.5">
-                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={r.adhoc}
-                            onChange={(e) => updateRun(r.id, 'adhoc', e.target.checked)}
-                            className="accent-blue-700 rounded"
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
+                        <div className="md:col-span-4 space-y-1.5">
+                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                            Driver
+                          </label>
+                          <SearchableSelect
+                            value={r.driverId}
+                            onChange={(val) => updateRun(r.id, 'driverId', val)}
+                            placeholder="Search driver..."
+                            searchPlaceholder="Type driver name..."
+                            options={driverOpts.map((e) => ({
+                              value: e.id,
+                              label: e.name,
+                              sublabel: e.role,
+                            }))}
                           />
-                          Adhoc
-                        </label>
-                        <button
-                          onClick={() => removeRun(r.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
-                          title="Remove run"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
-                      <div className="md:col-span-4 space-y-1.5">
-                        <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                          Driver
-                        </label>
-                        <SearchableSelect
-                          value={r.driverId}
-                          onChange={(val) => updateRun(r.id, 'driverId', val)}
-                          placeholder="Search driver..."
-                          searchPlaceholder="Type driver name..."
-                          options={driverOpts.map((e) => ({
-                            value: e.id,
-                            label: e.name,
-                            sublabel: e.role,
-                          }))}
-                        />
-                        <input
-                          type="text"
-                          value={r.loginOverride}
-                          onChange={(e) =>
-                            updateRun(r.id, 'loginOverride', e.target.value.toUpperCase())
-                          }
-                          placeholder="FarEye cover login (optional)"
-                          className="w-full px-2.5 py-1 rounded-lg border border-slate-200/80 bg-white text-[11px] text-slate-600 outline-none focus:border-blue-600"
-                        />
-                      </div>
-
-                      <div className="md:col-span-4 space-y-1.5">
-                        <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                          Offsider
-                        </label>
-                        <SearchableSelect
-                          value={r.offsiderId}
-                          onChange={(val) => updateRun(r.id, 'offsiderId', val)}
-                          placeholder="Search offsider..."
-                          searchPlaceholder="Type offsider name..."
-                          options={offsiderOpts.map((e) => ({
-                            value: e.id,
-                            label: e.name,
-                            sublabel: e.role,
-                          }))}
-                        />
-                      </div>
-
-                      <div className="md:col-span-4 space-y-1.5">
-                        <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                          Area &amp; Stops
-                        </label>
-                        <div className="relative">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
-                            value={r.area}
-                            placeholder="Suburbs / Area"
+                            value={r.loginOverride}
                             onChange={(e) =>
-                              updateRun(r.id, 'area', e.target.value.toUpperCase())
+                              updateRun(r.id, 'loginOverride', e.target.value.toUpperCase())
                             }
-                            className={`w-full pl-8 pr-2.5 py-2 rounded-xl border font-bold outline-none focus:border-blue-600 ${
-                              r.adhoc
-                                ? 'bg-blue-50 border-blue-300 text-blue-950'
-                                : 'bg-slate-50/70 border-slate-200 focus:bg-white text-slate-900'
-                            }`}
+                            placeholder="FarEye cover login (optional)"
+                            className="w-full px-2.5 py-1 rounded-lg border border-slate-200/80 bg-white text-[11px] text-slate-600 outline-none focus:border-blue-600"
                           />
                         </div>
-                        {!r.adhoc && (
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+
+                        <div className="md:col-span-4 space-y-1.5">
+                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                            Offsider
+                          </label>
+                          <SearchableSelect
+                            value={r.offsiderId}
+                            onChange={(val) => updateRun(r.id, 'offsiderId', val)}
+                            placeholder="Search offsider..."
+                            searchPlaceholder="Type offsider name..."
+                            options={offsiderOpts.map((e) => ({
+                              value: e.id,
+                              label: e.name,
+                              sublabel: e.role,
+                            }))}
+                          />
+                        </div>
+
+                        <div className="md:col-span-4 space-y-1.5">
+                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                            Area &amp; Stops
+                          </label>
+                          <div className="relative">
+                            <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                             <input
-                              type="number"
-                              value={r.volPct}
+                              type="text"
+                              value={r.area}
+                              placeholder="Suburbs / Area"
                               onChange={(e) =>
-                                updateRun(r.id, 'volPct', Number(e.target.value))
+                                updateRun(r.id, 'area', e.target.value.toUpperCase())
                               }
-                              className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800"
+                              className={`w-full pl-8 pr-2.5 py-2 rounded-xl border font-bold outline-none focus:border-blue-600 ${
+                                r.adhoc
+                                  ? 'bg-blue-50 border-blue-300 text-blue-950'
+                                  : 'bg-slate-50/70 border-slate-200 focus:bg-white text-slate-900'
+                              }`}
                             />
-                            <span>% ·</span>
-                            <input
-                              type="number"
-                              value={r.stops}
-                              onChange={(e) =>
-                                updateRun(r.id, 'stops', Number(e.target.value))
-                              }
-                              className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800"
-                            />
-                            <span>stops</span>
                           </div>
-                        )}
+                          {!r.adhoc && (
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                              <input
+                                type="number"
+                                value={r.volPct}
+                                onChange={(e) =>
+                                  updateRun(r.id, 'volPct', Number(e.target.value))
+                                }
+                                className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800"
+                              />
+                              <span>% ·</span>
+                              <input
+                                type="number"
+                                value={r.stops}
+                                onChange={(e) =>
+                                  updateRun(r.id, 'stops', Number(e.target.value))
+                                }
+                                className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800"
+                              />
+                              <span>stops</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 2. ECO TEAM SECTION (FLEXIBLE MULTIPLE STAFF + MULTIPLE TRUCKS) */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="bg-[#0D254F] text-white px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center">
+                  <Leaf className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-extrabold tracking-tight flex items-center gap-2">
+                    Eco Team
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-sky-200">
+                      {ecoMembers.length} staff · {ecoTrucks.length} trucks
+                    </span>
+                  </h2>
+                  <p className="text-[11px] text-blue-200/80">
+                    Add as many Eco members &amp; trucks as needed (e.g. 3 members, 6 trucks) — sends to its own Eco Chat.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-lg px-2.5 py-1">
+                  <Clock className="w-3.5 h-3.5 text-sky-300" />
+                  <select
+                    value={ecoPlan?.wave || '6:00AM'}
+                    onChange={(e) => updateEcoField('wave', e.target.value)}
+                    className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer"
+                  >
+                    {WAVE_TIMES.map((w) => (
+                      <option key={w} value={w} className="text-slate-900">
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChatTab('eco')}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold cursor-pointer transition"
+                >
+                  Preview Eco Chat
+                </button>
+              </div>
             </div>
-          )}
+
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Eco Members Picker */}
+                <div className="space-y-2">
+                  <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                    Eco Team Members ({ecoMembers.length})
+                  </label>
+                  <SearchableSelect
+                    value=""
+                    onChange={(val) => addEcoMember(val)}
+                    placeholder="Add Eco member..."
+                    searchPlaceholder="Search employee name..."
+                    options={freeStaffPool.map((e) => ({
+                      value: e.id,
+                      label: e.name,
+                      sublabel: e.role,
+                    }))}
+                  />
+                  {ecoMembers.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 py-1">
+                      No Eco members added yet.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {ecoMembers.map((m) => (
+                        <span
+                          key={m.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs font-bold"
+                        >
+                          {m.name}
+                          <button
+                            type="button"
+                            onClick={() => removeEcoMember(m.id)}
+                            className="text-emerald-600 hover:text-red-600 cursor-pointer"
+                            title={`Remove ${m.name}`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Eco Trucks Picker */}
+                <div className="space-y-2">
+                  <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                    Assigned Eco Trucks ({ecoTrucks.length})
+                  </label>
+                  <SearchableSelect
+                    dark
+                    value=""
+                    onChange={(val) => addEcoTruck(val)}
+                    placeholder="Add truck to Eco..."
+                    searchPlaceholder="Search truck rego..."
+                    options={freeEcoTrucksPool.map((t) => ({
+                      value: t.id,
+                      label: `${t.rego} · ${t.type}`,
+                      sublabel: t.status !== 'Available' ? t.status : undefined,
+                    }))}
+                  />
+                  {ecoTrucks.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 py-1">
+                      No Eco trucks assigned yet.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {ecoTrucks.map((t) => (
+                        <span
+                          key={t.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D254F] text-white text-xs font-bold"
+                        >
+                          <span>{t.rego}</span>
+                          <span className="text-[10px] text-sky-300 font-semibold">{t.type}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeEcoTruck(t.id)}
+                            className="text-blue-200 hover:text-red-300 cursor-pointer"
+                            title={`Remove ${t.rego}`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Eco Shift Notes (Optional — shown in Eco Chat)
+                </label>
+                <input
+                  type="text"
+                  value={ecoPlan?.notes || ''}
+                  onChange={(e) => updateEcoField('notes', e.target.value)}
+                  placeholder="e.g. Preload yard trucks, check straps & blankets..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 3. STANDBY SECTION */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center">
+                  <UserCheck className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    Standby Crew
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-900">
+                      {standbyMembers.length} on standby
+                    </span>
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Generates a private Standby DM for each person &amp; populates EOD Standby (IN).
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setChatTab('standby')}
+                className="px-2.5 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <Send className="w-3 h-3 text-sky-300" /> Open Standby DMs
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <div className="max-w-sm">
+                <SearchableSelect
+                  value=""
+                  onChange={(val) => addStandbyMember(val)}
+                  placeholder="Add employee to Standby..."
+                  searchPlaceholder="Search employee name..."
+                  options={freeStaffPool.map((e) => ({
+                    value: e.id,
+                    label: e.name,
+                    sublabel: e.role,
+                  }))}
+                />
+              </div>
+
+              {standbyMembers.length === 0 ? (
+                <div className="text-xs text-slate-400">
+                  No staff assigned to Standby for {dateLabel} yet.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {standbyMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs font-bold"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStandbyId(m.id);
+                          setChatTab('standby');
+                        }}
+                        className="hover:underline cursor-pointer"
+                        title="Preview Standby DM"
+                      >
+                        {m.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeStandbyMember(m.id)}
+                        className="p-0.5 rounded-md text-blue-600 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                        title={`Remove ${m.name} from Standby`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* RIGHT: MAIN GROUP CHAT COPY-PASTE PREVIEW WITH @NUMBERS */}
+        {/* RIGHT COLUMN: 3-TAB WHATSAPP MESSAGES PANEL (MAIN GROUP | ECO CHAT | STANDBY DM) */}
         <div className="xl:col-span-5 xl:sticky xl:top-24 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+          <div className="p-4 border-b border-slate-100 space-y-3">
             <div>
               <h3 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-emerald-600" />
-                Main Group Chat (Copy &amp; Paste)
+                WhatsApp Messages (Copy &amp; Paste)
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Auto-tags each employee with their mobile <strong>@number</strong> — zero WhatsApp API cost.
+                Separate messages for Main Group, Eco Chat, and individual Standby DMs — $0 API cost.
               </p>
+            </div>
+
+            {/* 3-Tab Switcher */}
+            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[11.5px] font-bold">
+              <button
+                type="button"
+                onClick={() => setChatTab('main')}
+                className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
+                  chatTab === 'main'
+                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Main Group
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                    chatTab === 'main' ? 'bg-white/20 text-sky-200' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {runs.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setChatTab('eco')}
+                className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
+                  chatTab === 'eco'
+                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Eco Chat
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                    chatTab === 'eco' ? 'bg-white/20 text-emerald-300' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {ecoMembers.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setChatTab('standby')}
+                className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
+                  chatTab === 'standby'
+                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Standby DM
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                    chatTab === 'standby' ? 'bg-white/20 text-sky-200' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {standbyMembers.length}
+                </span>
+              </button>
             </div>
           </div>
 
           <div className="p-4 space-y-3.5">
-            {/* @number format switcher */}
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-500">@Tag Format:</span>
-              <div className="inline-flex bg-slate-100 p-0.5 rounded-lg font-bold">
-                <button
-                  onClick={() => setMentionFormat('intl')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] cursor-pointer ${
-                    mentionFormat === 'intl'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  @614... (WhatsApp)
-                </button>
-                <button
-                  onClick={() => setMentionFormat('local')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] cursor-pointer ${
-                    mentionFormat === 'local'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  @04... (Local)
-                </button>
+            {/* @number format switcher for Group & Eco chats */}
+            {chatTab !== 'standby' && (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-500">@Tag Format:</span>
+                <div className="inline-flex bg-slate-100 p-0.5 rounded-lg font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setMentionFormat('intl')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] cursor-pointer ${
+                      mentionFormat === 'intl'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    @614... (WhatsApp)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMentionFormat('local')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] cursor-pointer ${
+                      mentionFormat === 'local'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    @04... (Local)
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* WhatsApp Group Preview Box */}
-            <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#efeae2]">
-              <div className="bg-[#075e54] text-white px-4 py-3 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-xs">Selwyns Main Drivers Group 🚛</div>
-                  <div className="text-[10.5px] text-emerald-100/80">
-                    Ready to copy &amp; paste into WhatsApp
+            {/* TAB 1: MAIN GROUP CHAT */}
+            {chatTab === 'main' && (
+              <>
+                <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#efeae2]">
+                  <div className="bg-[#075e54] text-white px-4 py-3 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-xs">Selwyns Main Drivers Group 🚛</div>
+                      <div className="text-[10.5px] text-emerald-100/80">
+                        Ready to copy &amp; paste into WhatsApp
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/20 text-white">
+                      MAIN GROUP
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 max-h-[380px] overflow-y-auto">
+                    <div className="bg-[#d9fdd3] rounded-xl p-3.5 shadow-2xs font-mono text-[11.5px] text-slate-900 whitespace-pre-wrap leading-relaxed select-all">
+                      {buildMainGroupMessage()}
+                    </div>
                   </div>
                 </div>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/20 text-white">
-                  GROUP CHAT
-                </span>
-              </div>
 
-              <div className="p-3.5 max-h-[380px] overflow-y-auto">
-                <div className="bg-[#d9fdd3] rounded-xl p-3.5 shadow-2xs font-mono text-[11.5px] text-slate-900 whitespace-pre-wrap leading-relaxed select-all">
-                  {buildGroupMessage()}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyMessage(
+                        buildMainGroupMessage(),
+                        'main',
+                        'Copied Main Group roster with @numbers!'
+                      )
+                    }
+                    className="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition"
+                  >
+                    {copiedKey === 'main' ? (
+                      <>
+                        <Check className="w-4 h-4" /> Copied! Paste in Group
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" /> Copy Main Group
+                      </>
+                    )}
+                  </button>
+
+                  <a
+                    href="https://web.whatsapp.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                  >
+                    Open WhatsApp Web <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 </div>
-              </div>
-            </div>
+              </>
+            )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                onClick={handleCopyGroupMessage}
-                className="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-4 h-4" /> Copied! Paste in Group
-                  </>
+            {/* TAB 2: ECO TEAM CHAT */}
+            {chatTab === 'eco' && (
+              <>
+                <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#efeae2]">
+                  <div className="bg-[#075e54] text-white px-4 py-3 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-xs">Selwyns Eco Team Chat 🌿</div>
+                      <div className="text-[10.5px] text-emerald-100/80">
+                        Separate chat for Eco members &amp; trucks
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/20 text-white">
+                      ECO CHAT
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 max-h-[380px] overflow-y-auto">
+                    <div className="bg-[#d9fdd3] rounded-xl p-3.5 shadow-2xs font-mono text-[11.5px] text-slate-900 whitespace-pre-wrap leading-relaxed select-all">
+                      {buildEcoChatMessage()}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyMessage(
+                        buildEcoChatMessage(),
+                        'eco',
+                        'Copied Eco Team roster! Paste into your Eco WhatsApp chat.'
+                      )
+                    }
+                    className="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition"
+                  >
+                    {copiedKey === 'eco' ? (
+                      <>
+                        <Check className="w-4 h-4" /> Copied! Paste in Eco Chat
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" /> Copy for Eco Chat
+                      </>
+                    )}
+                  </button>
+
+                  <a
+                    href="https://web.whatsapp.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                  >
+                    Open WhatsApp Web <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </>
+            )}
+
+            {/* TAB 3: STANDBY PRIVATE DMs */}
+            {chatTab === 'standby' && (
+              <div className="space-y-3">
+                {standbyMembers.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center space-y-2">
+                    <UserCheck className="w-7 h-7 text-blue-600 mx-auto" />
+                    <div className="text-xs font-extrabold text-slate-800">
+                      No Standby Crew Added Yet
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Add one or more employees in the <strong>Standby Crew</strong> section on the left to generate their individual DM messages.
+                    </p>
+                  </div>
                 ) : (
                   <>
-                    <Copy className="w-4 h-4" /> Copy for WhatsApp
+                    {/* Standby Recipient Pills */}
+                    <div className="space-y-1.5">
+                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                        Select Standby Employee ({standbyMembers.length})
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {standbyMembers.map((m) => {
+                          const active = activeStandbyEmp?.id === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setSelectedStandbyId(m.id)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                                active
+                                  ? 'bg-[#0D254F] text-white shadow-xs'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {m.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Editable Standby Message Note */}
+                    <div>
+                      <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                        Standby Instruction Note
+                      </label>
+                      <input
+                        type="text"
+                        value={standbyDmNote}
+                        onChange={(e) => setStandbyDmNote(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs text-slate-800 outline-none"
+                      />
+                    </div>
+
+                    {/* WhatsApp DM Preview */}
+                    <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#efeae2]">
+                      <div className="bg-[#075e54] text-white px-4 py-3 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-xs">
+                            DM · {activeStandbyEmp?.name}
+                          </div>
+                          <div className="text-[10.5px] text-emerald-100/80">
+                            {activeStandbyEmp?.phone || 'No mobile number saved'}
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/20 text-white">
+                          PRIVATE DM
+                        </span>
+                      </div>
+
+                      <div className="p-3.5 max-h-[300px] overflow-y-auto">
+                        <div className="bg-[#d9fdd3] rounded-xl p-3.5 shadow-2xs font-mono text-[11.5px] text-slate-900 whitespace-pre-wrap leading-relaxed select-all">
+                          {activeStandbyDmText}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyMessage(
+                            activeStandbyDmText,
+                            `dm-${activeStandbyEmp?.id}`,
+                            `Copied Standby DM for ${activeStandbyEmp?.name}!`
+                          )
+                        }
+                        className="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition"
+                      >
+                        {copiedKey === `dm-${activeStandbyEmp?.id}` ? (
+                          <>
+                            <Check className="w-4 h-4" /> Copied DM!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4" /> Copy DM
+                          </>
+                        )}
+                      </button>
+
+                      {standbyWaUrl ? (
+                        <a
+                          href={standbyWaUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Send className="w-3.5 h-3.5 text-sky-300" />
+                          Open WhatsApp DM
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          title="Add mobile number in Staff & Fleet to open direct WhatsApp chat"
+                          className="py-3 rounded-xl bg-slate-100 text-slate-400 font-bold text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
+                        >
+                          No Mobile Number
+                        </button>
+                      )}
+                    </div>
                   </>
                 )}
-              </button>
-
-              <a
-                href="https://web.whatsapp.com"
-                target="_blank"
-                rel="noreferrer"
-                className="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 transition"
-              >
-                Open WhatsApp Web <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

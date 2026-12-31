@@ -259,6 +259,11 @@ async function ensureSchema(db) {
       notes TEXT DEFAULT '',
       added_by TEXT NOT NULL DEFAULT ''
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS daily_plans (
+      plan_date TEXT PRIMARY KEY,
+      eco_json TEXT NOT NULL DEFAULT '{}',
+      standby_json TEXT NOT NULL DEFAULT '[]'
+    )`),
   ]);
 
   const migrations = [
@@ -367,7 +372,7 @@ async function handleGetWorkspace(request, env) {
   const dateIso =
     url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
 
-  const [empRes, trkRes, runRes, issRes, srvRes, offRes] = await env.DB.batch([
+  const [empRes, trkRes, runRes, issRes, srvRes, offRes, planRes] = await env.DB.batch([
     env.DB.prepare(
       'SELECT id, first_name, surname, name, username, phone, role, active, today_availability, weekly_avail, avail_note, CASE WHEN password != "" THEN 1 ELSE 0 END AS has_password FROM employees ORDER BY role ASC, name ASC'
     ),
@@ -376,6 +381,7 @@ async function handleGetWorkspace(request, env) {
     env.DB.prepare('SELECT * FROM daily_issues WHERE issue_date = ? ORDER BY rowid DESC').bind(dateIso),
     env.DB.prepare('SELECT * FROM service_bookings ORDER BY date DESC, rowid DESC'),
     env.DB.prepare('SELECT * FROM time_off_requests ORDER BY start_date ASC, rowid DESC'),
+    env.DB.prepare('SELECT * FROM daily_plans WHERE plan_date = ?').bind(dateIso),
   ]);
 
   const employees = (empRes.results || []).map((r) => {
@@ -478,10 +484,19 @@ async function handleGetWorkspace(request, env) {
     addedBy: r.added_by || '',
   }));
 
+  const planRow = (planRes.results || [])[0];
+  const ecoPlan = safeParse(planRow?.eco_json, {
+    wave: '6:00AM',
+    employeeIds: [],
+    truckIds: [],
+    notes: '',
+  });
+  const standbyIds = safeParse(planRow?.standby_json, []);
+
   return json({
     dateIso,
     syncedAt: new Date().toISOString(),
-    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests },
+    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests, ecoPlan, standbyIds },
   });
 }
 
@@ -501,6 +516,8 @@ async function handlePutWorkspace(request, env) {
     issues = [],
     serviceBookings = [],
     timeOffRequests = [],
+    ecoPlan = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' },
+    standbyIds = [],
   } = body;
 
   const targetDate = dateIso || new Date().toISOString().slice(0, 10);
@@ -678,6 +695,14 @@ async function handlePutWorkspace(request, env) {
       )
     );
   }
+
+  stmts.push(
+    env.DB.prepare(
+      `INSERT INTO daily_plans (plan_date, eco_json, standby_json)
+       VALUES (?, ?, ?)
+       ON CONFLICT(plan_date) DO UPDATE SET eco_json = excluded.eco_json, standby_json = excluded.standby_json`
+    ).bind(targetDate, JSON.stringify(ecoPlan), JSON.stringify(standbyIds))
+  );
 
   await env.DB.batch(stmts);
   return json({ ok: true, dateIso: targetDate, syncedAt: new Date().toISOString() });

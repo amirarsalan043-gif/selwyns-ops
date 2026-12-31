@@ -75,11 +75,15 @@ const PAGE_META = {
   },
 };
 
+const DEFAULT_ECO_PLAN = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' };
+
 export default function App() {
   const [dateIso, setDateIso] = useState(getTodayIso());
   const [employees, setEmployees] = useState(INITIAL_EMPLOYEES);
   const [trucks, setTrucks] = useState(INITIAL_TRUCKS);
   const [runs, setRuns] = useState(INITIAL_RUNS);
+  const [ecoPlan, setEcoPlan] = useState(DEFAULT_ECO_PLAN);
+  const [standbyIds, setStandbyIds] = useState([]);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
   const [timeOffRequests, setTimeOffRequests] = useState([]);
@@ -111,6 +115,14 @@ export default function App() {
   const updateRuns = useCallback((updater) => {
     dirtyRef.current = true;
     setRuns(updater);
+  }, []);
+  const updateEcoPlan = useCallback((updater) => {
+    dirtyRef.current = true;
+    setEcoPlan(updater);
+  }, []);
+  const updateStandbyIds = useCallback((updater) => {
+    dirtyRef.current = true;
+    setStandbyIds(updater);
   }, []);
   const updateIssues = useCallback((updater) => {
     dirtyRef.current = true;
@@ -166,6 +178,12 @@ export default function App() {
           if (Array.isArray(data.employees)) setEmployees(data.employees);
           if (Array.isArray(data.trucks)) setTrucks(data.trucks);
           if (Array.isArray(data.runs)) setRuns(data.runs);
+          setEcoPlan(
+            data.ecoPlan && typeof data.ecoPlan === 'object'
+              ? { ...DEFAULT_ECO_PLAN, ...data.ecoPlan }
+              : DEFAULT_ECO_PLAN
+          );
+          setStandbyIds(Array.isArray(data.standbyIds) ? data.standbyIds : []);
           if (Array.isArray(data.issues)) setIssues(data.issues);
           if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
           if (Array.isArray(data.timeOffRequests)) setTimeOffRequests(data.timeOffRequests);
@@ -227,6 +245,8 @@ export default function App() {
         employees,
         trucks,
         runs,
+        ecoPlan,
+        standbyIds,
         issues,
         serviceBookings,
         timeOffRequests,
@@ -242,18 +262,26 @@ export default function App() {
       });
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [hydrated, currentUser, dateIso, employees, trucks, runs, issues, serviceBookings, timeOffRequests]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, issues, serviceBookings, timeOffRequests]);
 
   const dateLabel = formatIsoDateLong(dateIso);
 
+  const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
+  const truckById = Object.fromEntries(trucks.map((t) => [t.id, t]));
+
+  const rosterStandbyNames = (standbyIds || [])
+    .map((id) => empById[id]?.name)
+    .filter(Boolean);
+  const availStandbyNames = employees
+    .filter(
+      (e) =>
+        e.active &&
+        getEffectiveAvailability(e, dateIso, timeOffRequests) === 'Standby'
+    )
+    .map((e) => e.name);
+
   const standby = {
-    in: employees
-      .filter(
-        (e) =>
-          e.active &&
-          getEffectiveAvailability(e, dateIso, timeOffRequests) === 'Standby'
-      )
-      .map((e) => e.name),
+    in: [...new Set([...rosterStandbyNames, ...availStandbyNames])],
     out: employees
       .filter(
         (e) =>
@@ -265,7 +293,22 @@ export default function App() {
       .map((e) => e.name),
   };
 
-  const ecoTeam = [];
+  const ecoMemberNames = (ecoPlan?.employeeIds || [])
+    .map((id) => empById[id]?.name)
+    .filter(Boolean);
+  const ecoTruckRegos = (ecoPlan?.truckIds || [])
+    .map((id) => truckById[id]?.rego)
+    .filter(Boolean);
+
+  const ecoTeam =
+    ecoMemberNames.length > 0 || ecoTruckRegos.length > 0
+      ? [
+          {
+            lead: ecoMemberNames.join(', ') || 'ECO TEAM',
+            trucks: ecoTruckRegos.join(', ') || 'None',
+          },
+        ]
+      : [];
 
   const handleAuthenticated = (user, mode) => {
     setStorageSource(mode);
@@ -601,6 +644,10 @@ export default function App() {
               dateLabel={dateLabel}
               runs={runs}
               setRuns={updateRuns}
+              ecoPlan={ecoPlan}
+              setEcoPlan={updateEcoPlan}
+              standbyIds={standbyIds}
+              setStandbyIds={updateStandbyIds}
               employees={employees}
               trucks={trucks}
               standby={standby}

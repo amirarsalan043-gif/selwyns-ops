@@ -196,6 +196,15 @@ export function generateRunId(dateIso) {
  * mode === 'intl'  -> @61412345678
  * mode === 'local' -> @0412345678
  */
+export function formatWhatsAppDigits(phone = '') {
+  const digits = String(phone).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0') && digits.length === 10) {
+    return `61${digits.slice(1)}`;
+  }
+  return digits;
+}
+
 export function formatWhatsAppMention(phone = '', mode = 'intl') {
   const digits = String(phone).replace(/\D/g, '');
   if (!digits) return '';
