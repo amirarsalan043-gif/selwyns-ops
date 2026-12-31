@@ -5,22 +5,23 @@ import {
   Eye,
   EyeOff,
   ShieldCheck,
-  Truck,
   ArrowRight,
   AlertCircle,
-  UserPlus,
+  Phone,
 } from 'lucide-react';
 import { isAdminRole } from '../data/initialData';
 
 export default function LoginScreen({
   employees,
   onLoginSuccess,
-  onCreateFirstAdmin,
+  onSignUpAdmin,
 }) {
   const adminAccounts = employees.filter((e) => e.active && isAdminRole(e.role));
-  const isFirstSetup = adminAccounts.length === 0;
+  const [tab, setTab] = useState(adminAccounts.length === 0 ? 'signup' : 'signin');
 
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [surname, setSurname] = useState('');
+  const [phone, setPhone] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -30,22 +31,37 @@ export default function LoginScreen({
     e.preventDefault();
     setError('');
 
-    if (isFirstSetup) {
-      const cleanName = fullName.trim().toUpperCase();
-      const cleanUser =
-        username.trim().toLowerCase() || cleanName.toLowerCase().replace(/\s+/g, '');
-      if (!cleanName || !cleanUser || password.trim().length < 4) {
-        setError('Enter your name, username, and a password (at least 4 characters).');
+    if (tab === 'signup') {
+      const cleanFirst = firstName.trim();
+      const cleanSurname = surname.trim();
+      const cleanUser = username.trim().toLowerCase();
+      if (!cleanFirst || !cleanSurname || !cleanUser) {
+        setError('Please enter your Name, Surname, and Username.');
         return;
       }
-      onCreateFirstAdmin({
-        name: cleanName,
+      if (password.trim().length < 4) {
+        setError('Password must be at least 4 characters.');
+        return;
+      }
+      if (
+        employees.some(
+          (emp) => emp.username?.toLowerCase() === cleanUser
+        )
+      ) {
+        setError('That username is already taken. Try another or switch to Sign In.');
+        return;
+      }
+      onSignUpAdmin({
+        firstName: cleanFirst,
+        surname: cleanSurname,
+        phone: phone.trim(),
         username: cleanUser,
         password: password.trim(),
       });
       return;
     }
 
+    // Sign In
     const cleanUser = username.trim().toLowerCase();
     const matched = employees.find(
       (emp) =>
@@ -55,11 +71,11 @@ export default function LoginScreen({
     );
 
     if (!matched || !isAdminRole(matched.role)) {
-      setError('Admin account not found or inactive.');
+      setError('Admin account not found. Click Sign Up to create an Admin account.');
       return;
     }
     if (matched.password !== password) {
-      setError('Incorrect password. Please enter your Admin password.');
+      setError('Incorrect password.');
       return;
     }
     onLoginSuccess(matched);
@@ -71,7 +87,7 @@ export default function LoginScreen({
       <div className="pointer-events-none absolute -bottom-32 -right-32 w-[28rem] h-[28rem] rounded-full bg-sky-500/15 blur-3xl" />
 
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden shadow-2xl border border-blue-900/60 bg-white relative z-10">
-        {/* LEFT BRAND PANEL — SELWYNS DARK BLUE */}
+        {/* LEFT BRAND PANEL */}
         <div className="lg:col-span-6 bg-gradient-to-br from-[#081A38] via-[#0D254F] to-[#13356E] text-white p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
           <div
             className="pointer-events-none absolute inset-0 opacity-[0.06]"
@@ -100,49 +116,56 @@ export default function LoginScreen({
                 Rosters, Fleet Service &amp; EOD —{' '}
                 <span className="text-sky-300">All in One Place.</span>
               </h1>
-              <p className="text-sm text-blue-100/80 leading-relaxed max-w-md">
-                Built exclusively for Selwyns Transport Admins. Manage daily trucks, employee availability, mechanic schedules, WhatsApp @tag rosters, and exact EOD PDFs.
-              </p>
             </div>
           </div>
 
-          <div className="relative z-10 mt-10 grid grid-cols-3 gap-3 pt-6 border-t border-white/10">
-            <div className="bg-white/5 border border-white/10 rounded-xl p-3">
-              <div className="text-base font-black text-white">Admins Only</div>
-              <div className="text-[11px] text-blue-200/75 mt-0.5">Individual passwords</div>
-            </div>
-            <div className="bg-white/5 border border-white/10 rounded-xl p-3">
-              <div className="text-base font-black text-sky-300">WhatsApp</div>
-              <div className="text-[11px] text-blue-200/75 mt-0.5">Group @tag Copy</div>
-            </div>
-            <div className="bg-white/5 border border-white/10 rounded-xl p-3">
-              <div className="text-base font-black text-emerald-300">Auto EOD</div>
-              <div className="text-[11px] text-blue-200/75 mt-0.5">Exact PDF Archive</div>
-            </div>
+          <div className="relative z-10 mt-10 pt-6 border-t border-white/10 text-xs text-blue-200/70">
+            Selwyns Transport Internal Operations
           </div>
         </div>
 
-        {/* RIGHT FORM: FIRST-TIME ADMIN SETUP OR NORMAL LOGIN */}
+        {/* RIGHT FORM — CLEAN SIGN IN / SIGN UP */}
         <div className="lg:col-span-6 p-8 sm:p-10 flex flex-col justify-center bg-white">
           <div className="max-w-sm w-full mx-auto">
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-800 uppercase tracking-wider mb-1">
-              {isFirstSetup ? (
-                <>
-                  <UserPlus className="w-4 h-4 text-blue-700" /> First-Time Setup
-                </>
-              ) : (
-                <>
-                  <Truck className="w-4 h-4 text-blue-700" /> Admin Sign In
-                </>
-              )}
+            {/* Sign In / Sign Up Switcher */}
+            <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl text-xs font-bold mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('signin');
+                  setError('');
+                }}
+                className={`py-2.5 rounded-lg transition cursor-pointer ${
+                  tab === 'signin'
+                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('signup');
+                  setError('');
+                }}
+                className={`py-2.5 rounded-lg transition cursor-pointer ${
+                  tab === 'signup'
+                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sign Up
+              </button>
             </div>
+
             <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              {isFirstSetup ? 'Create First Admin' : 'Welcome back'}
+              {tab === 'signin' ? 'Sign In' : 'Create Admin Account'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              {isFirstSetup
-                ? 'Database is clean. Create your first Admin account, then add other Admins, employees & trucks inside.'
-                : 'Sign in with your Selwyns Admin username and password.'}
+              {tab === 'signin'
+                ? 'Enter your Admin username and password.'
+                : 'Register a new Selwyns Admin account.'}
             </p>
 
             {error && (
@@ -152,31 +175,59 @@ export default function LoginScreen({
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-              {isFirstSetup && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Admin Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => {
-                      setFullName(e.target.value);
-                      if (!username) {
-                        setUsername(e.target.value.trim().toLowerCase().replace(/\s+/g, ''));
-                      }
-                    }}
-                    placeholder="e.g. Tasha"
-                    className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700 transition"
-                  />
-                </div>
+            <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+              {tab === 'signup' && (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                        placeholder="First name"
+                        className="w-full px-3 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Surname
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={surname}
+                        onChange={(e) => setSurname(e.target.value)}
+                        placeholder="Last name"
+                        className="w-full px-3 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Mobile Number
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="04xx xxx xxx"
+                        className="w-full pl-10 pr-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
+                      />
+                    </div>
+                  </div>
+                </>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Admin Username
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Username
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -186,13 +237,13 @@ export default function LoginScreen({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Enter username"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700 transition"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Password
                 </label>
                 <div className="relative">
@@ -202,8 +253,8 @@ export default function LoginScreen({
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={isFirstSetup ? 'Create a password (min 4 chars)' : 'Enter your password'}
-                    className="w-full pl-10 pr-10 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700 transition"
+                    placeholder="Enter password"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-700"
                   />
                   <button
                     type="button"
@@ -217,9 +268,9 @@ export default function LoginScreen({
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-950/20 transition cursor-pointer"
+                className="w-full py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-950/20 transition cursor-pointer mt-2"
               >
-                {isFirstSetup ? 'Create Admin & Start' : 'Sign In'}{' '}
+                {tab === 'signin' ? 'Sign In' : 'Sign Up & Enter'}{' '}
                 <ArrowRight className="w-4 h-4 text-sky-300" />
               </button>
             </form>

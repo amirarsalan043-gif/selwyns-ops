@@ -78,6 +78,7 @@ export default function App() {
 
   const [hydrated, setHydrated] = useState(false);
   const [storageSource, setStorageSource] = useState('local');
+  const [dbError, setDbError] = useState('');
 
   const [loggedInUserId, setLoggedInUserId] = useState(null);
   const [activeTab, setActiveTab] = useState('roster');
@@ -90,7 +91,7 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     setHydrated(false);
-    loadWorkspace(dateIso).then(({ source, data }) => {
+    loadWorkspace(dateIso).then(({ source, data, error }) => {
       if (!mounted) return;
       if (data) {
         if (Array.isArray(data.employees)) setEmployees(data.employees);
@@ -103,6 +104,7 @@ export default function App() {
         setIssues([]);
       }
       setStorageSource(source);
+      setDbError(error || '');
       setHydrated(true);
     });
     return () => {
@@ -122,7 +124,10 @@ export default function App() {
         runs,
         issues,
         serviceBookings,
-      }).then((src) => setStorageSource(src));
+      }).then(({ source, error }) => {
+        setStorageSource(source);
+        setDbError(error || '');
+      });
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
   }, [hydrated, dateIso, employees, trucks, runs, issues, serviceBookings]);
@@ -159,24 +164,39 @@ export default function App() {
     window.__selwynsToast = setTimeout(() => setToast(''), 3600);
   };
 
-  const handleCreateFirstAdmin = ({ name, username, password }) => {
+  const handleSignUpAdmin = ({ firstName, surname, phone, username, password }) => {
+    const fullName = `${firstName} ${surname}`.trim().toUpperCase();
     const newAdmin = {
       id: `emp-${Date.now()}`,
-      name,
+      firstName,
+      surname,
+      name: fullName,
       username,
       password,
-      phone: '',
+      phone: phone || '',
       role: 'Admin',
-      farEyeLogin: '',
       active: true,
       todayAvailability: 'Available',
       weeklyAvail: { Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false },
       availNote: '',
     };
-    setEmployees([newAdmin]);
+    const nextEmployees = [newAdmin, ...employees];
+    setEmployees(nextEmployees);
     setLoggedInUserId(newAdmin.id);
-    setActiveTab('staff');
-    showToast(`Created Admin ${name} — add your staff and trucks now!`);
+    setActiveTab(trucks.length === 0 ? 'staff' : 'roster');
+    // Immediately write to Cloudflare D1 so new account is persisted right away
+    saveWorkspace({
+      dateIso,
+      employees: nextEmployees,
+      trucks,
+      runs,
+      issues,
+      serviceBookings,
+    }).then(({ source, error }) => {
+      setStorageSource(source);
+      setDbError(error || '');
+    });
+    showToast(`Signed up & logged in as ${fullName}.`);
   };
 
   const handleLoginSuccess = (emp) => {
@@ -241,7 +261,7 @@ export default function App() {
         <LoginScreen
           employees={employees}
           onLoginSuccess={handleLoginSuccess}
-          onCreateFirstAdmin={handleCreateFirstAdmin}
+          onSignUpAdmin={handleSignUpAdmin}
         />
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 bg-[#0B1F3A] text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-blue-800/70 flex items-center gap-2">
@@ -363,16 +383,24 @@ export default function App() {
 
         {/* Storage Status + Admin Profile */}
         <div className="p-3.5 border-t border-white/10 space-y-2.5">
-          <div className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[10.5px] font-semibold flex items-center gap-1.5 text-blue-200/80">
+          <div
+            className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[10.5px] font-semibold flex items-center gap-1.5 text-blue-200/80"
+            title={dbError || undefined}
+          >
             {storageSource === 'cloudflare-d1' ? (
               <>
-                <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 Cloudflare D1 Synced
+              </>
+            ) : dbError ? (
+              <>
+                <Database className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                <span className="truncate text-red-300">D1: {dbError}</span>
               </>
             ) : (
               <>
-                <Database className="w-3.5 h-3.5 text-sky-300" />
-                Local Mode (Ready for D1)
+                <Database className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                Local Mode
               </>
             )}
           </div>

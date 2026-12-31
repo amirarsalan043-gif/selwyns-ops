@@ -1,15 +1,15 @@
 -- Selwyns Transport — Cloudflare D1 Relational Schema
 -- Database ID: 31ead958-559f-4683-813d-c6e2e9039d9b
--- No PDF or Payroll CSV tables (PDF & CSV download directly to local folders)
 
 CREATE TABLE IF NOT EXISTS employees (
   id TEXT PRIMARY KEY,
+  first_name TEXT NOT NULL DEFAULT '',
+  surname TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   username TEXT DEFAULT '',
   password TEXT DEFAULT '',
   phone TEXT DEFAULT '',
   role TEXT NOT NULL,
-  far_eye_login TEXT DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   today_availability TEXT NOT NULL DEFAULT 'Available',
   weekly_avail TEXT NOT NULL DEFAULT '{}',

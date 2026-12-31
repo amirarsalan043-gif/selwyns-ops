@@ -1,46 +1,49 @@
-const LOCAL_SHARED_KEY = 'selwyns_d1_shared_v3';
-const LOCAL_DAY_PREFIX = 'selwyns_d1_day_v3_';
+const LOCAL_SHARED_KEY = 'selwyns_d1_shared_v4';
+const LOCAL_DAY_PREFIX = 'selwyns_d1_day_v4_';
 
 export async function loadWorkspace(dateIso) {
-  // 1. Try Cloudflare D1 Pages Function API
   try {
     const res = await fetch(`/api/workspace?date=${encodeURIComponent(dateIso)}`, {
       cache: 'no-store',
     });
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
       const json = await res.json();
-      return { source: 'cloudflare-d1', data: json.data };
+      return { source: 'cloudflare-d1', data: json.data, error: null };
+    }
+    if (contentType.includes('application/json')) {
+      const errJson = await res.json();
+      return { source: 'local', data: readLocal(dateIso), error: errJson.error || `HTTP ${res.status}` };
     }
   } catch {
-    // Running locally without Cloudflare Pages Functions
+    // Running locally without Worker API
   }
 
-  // 2. Fallback to localStorage (shared staff/trucks/service + per-date runs/issues)
+  return { source: 'local', data: readLocal(dateIso), error: null };
+}
+
+function readLocal(dateIso) {
   try {
     const sharedRaw = localStorage.getItem(LOCAL_SHARED_KEY);
     const dayRaw = localStorage.getItem(`${LOCAL_DAY_PREFIX}${dateIso}`);
     const shared = sharedRaw ? JSON.parse(sharedRaw) : null;
     const day = dayRaw ? JSON.parse(dayRaw) : null;
-    if (!shared && !day) return { source: 'local', data: null };
+    if (!shared && !day) return null;
     return {
-      source: 'local',
-      data: {
-        employees: shared?.employees || [],
-        trucks: shared?.trucks || [],
-        serviceBookings: shared?.serviceBookings || [],
-        runs: day?.runs || [],
-        issues: day?.issues || [],
-      },
+      employees: shared?.employees || [],
+      trucks: shared?.trucks || [],
+      serviceBookings: shared?.serviceBookings || [],
+      runs: day?.runs || [],
+      issues: day?.issues || [],
     };
   } catch {
-    return { source: 'local', data: null };
+    return null;
   }
 }
 
 export async function saveWorkspace(payload) {
   const { dateIso, employees, trucks, serviceBookings, runs, issues } = payload;
 
-  // Keep fast local mirror
   try {
     localStorage.setItem(
       LOCAL_SHARED_KEY,
@@ -51,21 +54,28 @@ export async function saveWorkspace(payload) {
       JSON.stringify({ runs, issues })
     );
   } catch {
-    // ignore storage limits
+    // ignore local quota
   }
 
-  // Sync atomically to Cloudflare D1 relational tables
   try {
     const res = await fetch('/api/workspace', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (res.ok) return 'cloudflare-d1';
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      return { source: 'cloudflare-d1', error: null };
+    }
+    if (contentType.includes('application/json')) {
+      const errJson = await res.json();
+      return { source: 'local', error: errJson.error || `HTTP ${res.status}` };
+    }
   } catch {
-    // local mode
+    // local dev mode
   }
-  return 'local';
+
+  return { source: 'local', error: null };
 }
 
 export function clearLocalCache() {

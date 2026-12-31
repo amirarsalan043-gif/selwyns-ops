@@ -1,4 +1,4 @@
-export const ROLES = ['Admin', 'Driver', 'Offsider', 'Eco Team'];
+export const ROLES = ['Admin', 'Driver', 'Offsider'];
 
 export const TRUCK_TYPES = ['6T', '8T', '10T'];
 export const TRUCK_STATUSES = ['Available', 'In Workshop', 'Eco Yard'];

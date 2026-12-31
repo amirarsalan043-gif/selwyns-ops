@@ -16,6 +16,7 @@ import {
   ROLES,
   TRUCK_TYPES,
   TRUCK_STATUSES,
+  AVAILABILITY_STATUSES,
   getInitials,
   isAdminRole,
   getTodayIso,
@@ -30,15 +31,16 @@ export default function StaffFleetTab({
   currentUser,
   showToast,
 }) {
-  const [empName, setEmpName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [surname, setSurname] = useState('');
   const [empPhone, setEmpPhone] = useState('');
   const [empRole, setEmpRole] = useState('Driver');
+  const [empAvailability, setEmpAvailability] = useState('Available');
   const [empUsername, setEmpUsername] = useState('');
   const [empPassword, setEmpPassword] = useState('');
 
   const [trkRego, setTrkRego] = useState('');
   const [trkType, setTrkType] = useState('10T');
-  const [trkStatus, setTrkStatus] = useState('Available');
   const [trkOdo, setTrkOdo] = useState('');
 
   const [editingPwId, setEditingPwId] = useState(null);
@@ -52,47 +54,56 @@ export default function StaffFleetTab({
 
   const handleAddEmployee = (e) => {
     e.preventDefault();
-    const cleanName = empName.trim().toUpperCase();
+    const cleanFirst = firstName.trim();
+    const cleanSur = surname.trim();
     const cleanPhone = empPhone.trim();
-    if (!cleanName) return;
+    if (!cleanFirst) return;
     if (!addingAdmin && !cleanPhone) {
       showToast('Please enter a mobile number so this employee can be @tagged in WhatsApp.');
       return;
     }
 
+    const fullName = `${cleanFirst} ${cleanSur}`.trim().toUpperCase();
     const cleanUser = addingAdmin
-      ? empUsername.trim().toLowerCase() || cleanName.toLowerCase().replace(/\s+/g, '')
+      ? empUsername.trim().toLowerCase() || cleanFirst.toLowerCase().replace(/\s+/g, '')
       : '';
     const cleanPw = addingAdmin ? empPassword.trim() || 'selwyns2026' : '';
 
     const newEmp = {
       id: `emp-${Date.now()}`,
-      name: cleanName,
+      firstName: cleanFirst,
+      surname: cleanSur,
+      name: fullName,
       username: cleanUser,
       password: cleanPw,
       phone: cleanPhone,
       role: empRole,
-      farEyeLogin: cleanName,
       active: true,
-      todayAvailability: 'Available',
+      todayAvailability: empAvailability,
       weeklyAvail: { Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false },
       availNote: '',
     };
     setEmployees((prev) => [newEmp, ...prev]);
-    setEmpName('');
+    setFirstName('');
+    setSurname('');
+    setEmpPhone('');
+    setEmpAvailability('Available');
     setEmpUsername('');
     setEmpPassword('');
-    setEmpPhone('');
     showToast(
       addingAdmin
-        ? `Added Admin ${cleanName} (${cleanUser} / ${cleanPw}).`
-        : `Added ${cleanName} (${empRole}) with mobile ${cleanPhone}.`
+        ? `Added Admin ${fullName} (${cleanUser} / ${cleanPw}).`
+        : `Added ${fullName} (${empRole}).`
     );
   };
 
   const handleUpdatePhone = (id, phone) => {
+    setEmployees((prev) => prev.map((e) => (e.id === id ? { ...e, phone } : e)));
+  };
+
+  const handleUpdateAvailability = (id, todayAvailability) => {
     setEmployees((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, phone } : e))
+      prev.map((e) => (e.id === id ? { ...e, todayAvailability } : e))
     );
   };
 
@@ -106,7 +117,7 @@ export default function StaffFleetTab({
           ...e,
           role: newRole,
           username: becomingAdmin
-            ? e.username || e.name.toLowerCase().replace(/\s+/g, '')
+            ? e.username || (e.firstName || e.name).toLowerCase().replace(/\s+/g, '')
             : '',
           password: becomingAdmin ? e.password || 'selwyns2026' : '',
         };
@@ -126,19 +137,9 @@ export default function StaffFleetTab({
     showToast(`Password updated for ${target?.name}.`);
   };
 
-  const handleToggleEmpActive = (id) => {
-    if (id === currentUser.id) {
-      showToast('Cannot deactivate your own signed-in Admin account.');
-      return;
-    }
-    setEmployees((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, active: !e.active } : e))
-    );
-  };
-
   const handleRemoveEmployee = (id) => {
     if (id === currentUser.id) {
-      showToast('Cannot remove your own signed-in Admin account.');
+      showToast('Cannot remove your own currently signed-in Admin account.');
       return;
     }
     if (assignedEmpIds.has(id)) {
@@ -165,7 +166,7 @@ export default function StaffFleetTab({
         id: `trk-${Date.now()}`,
         rego: clean,
         type: trkType,
-        status: trkStatus,
+        status: 'Available',
         odometerKm: odo,
         nextServiceKm: odo + 10000,
         nextServiceDate: today,
@@ -197,16 +198,16 @@ export default function StaffFleetTab({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {/* LEFT: STAFF & ADMINS */}
+      {/* LEFT: EMPLOYEES (Name, Surname, Mobile Number, Role, Availability) */}
       <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between gap-3">
           <div>
             <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-base">
               <Users className="w-4 h-4 text-blue-700" />
-              Employees, Mobile Numbers &amp; Admins ({employees.length})
+              Employees ({employees.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Mobile numbers are used to auto-generate <strong>@tags</strong> in the WhatsApp Group roster.
+              Name, Surname, Mobile Number, Role (Driver, Offsider, Admin) &amp; Availability.
             </p>
           </div>
           <span className="text-[11px] font-bold bg-blue-50 text-blue-900 border border-blue-200 px-2.5 py-1 rounded-full inline-flex items-center gap-1">
@@ -218,22 +219,30 @@ export default function StaffFleetTab({
           onSubmit={handleAddEmployee}
           className="p-4 bg-slate-50/70 border-b border-slate-100 space-y-2.5 text-xs"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
             <input
               type="text"
               required
-              value={empName}
-              onChange={(e) => setEmpName(e.target.value)}
-              placeholder="Employee Name"
-              className="sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold outline-none focus:border-blue-600"
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder="Name"
+              className="sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold outline-none focus:border-blue-600"
+            />
+            <input
+              type="text"
+              required
+              value={surname}
+              onChange={(e) => setSurname(e.target.value)}
+              placeholder="Surname"
+              className="sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold outline-none focus:border-blue-600"
             />
             <input
               type="tel"
               required={!addingAdmin}
               value={empPhone}
               onChange={(e) => setEmpPhone(e.target.value)}
-              placeholder="Mobile (e.g. 0412 345 678)"
-              className="sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 bg-white outline-none focus:border-blue-600"
+              placeholder="Mobile (04xx...)"
+              className="sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 bg-white outline-none focus:border-blue-600"
             />
             <select
               value={empRole}
@@ -244,43 +253,57 @@ export default function StaffFleetTab({
                 <option key={r} value={r}>{r}</option>
               ))}
             </select>
-            <button
-              type="submit"
-              className="sm:col-span-1 bg-[#0D254F] hover:bg-[#13356E] text-white font-bold rounded-xl px-2 py-2 inline-flex items-center justify-center cursor-pointer"
-              title="Add employee"
-            >
-              <UserPlus className="w-4 h-4 text-sky-300" />
-            </button>
           </div>
 
-          {addingAdmin && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              <input
-                type="text"
-                value={empUsername}
-                onChange={(e) => setEmpUsername(e.target.value)}
-                placeholder="Admin Username"
-                className="border border-blue-200 rounded-xl px-3 py-1.5 bg-blue-50/40 font-mono"
-              />
-              <input
-                type="text"
-                value={empPassword}
-                onChange={(e) => setEmpPassword(e.target.value)}
-                placeholder="Admin Password"
-                className="border border-blue-200 rounded-xl px-3 py-1.5 bg-blue-50/40 font-mono"
-              />
-            </div>
-          )}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <select
+              value={empAvailability}
+              onChange={(e) => setEmpAvailability(e.target.value)}
+              className="sm:col-span-4 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-semibold"
+            >
+              {AVAILABILITY_STATUSES.map((st) => (
+                <option key={st} value={st}>Availability: {st}</option>
+              ))}
+            </select>
+
+            {addingAdmin ? (
+              <>
+                <input
+                  type="text"
+                  value={empUsername}
+                  onChange={(e) => setEmpUsername(e.target.value)}
+                  placeholder="Admin Username"
+                  className="sm:col-span-3 border border-blue-200 rounded-xl px-3 py-2 bg-blue-50/40 font-mono"
+                />
+                <input
+                  type="text"
+                  value={empPassword}
+                  onChange={(e) => setEmpPassword(e.target.value)}
+                  placeholder="Admin Password"
+                  className="sm:col-span-3 border border-blue-200 rounded-xl px-3 py-2 bg-blue-50/40 font-mono"
+                />
+              </>
+            ) : (
+              <div className="sm:col-span-6" />
+            )}
+
+            <button
+              type="submit"
+              className="sm:col-span-2 bg-[#0D254F] hover:bg-[#13356E] text-white font-bold rounded-xl px-3 py-2 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4 text-sky-300" /> Add
+            </button>
+          </div>
         </form>
 
         <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
               <tr>
-                <th className="py-3 px-4">Employee</th>
+                <th className="py-3 px-4">Name &amp; Surname</th>
                 <th className="py-3 px-3">Mobile Number</th>
                 <th className="py-3 px-3">Role</th>
-                <th className="py-3 px-3">App Access</th>
+                <th className="py-3 px-3">Availability</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -289,10 +312,7 @@ export default function StaffFleetTab({
                 const admin = isAdminRole(emp.role);
                 const isEditing = editingPwId === emp.id;
                 return (
-                  <tr
-                    key={emp.id}
-                    className={`hover:bg-slate-50/70 ${!emp.active ? 'opacity-50' : ''}`}
-                  >
+                  <tr key={emp.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
                         <div
@@ -330,7 +350,7 @@ export default function StaffFleetTab({
                           value={emp.phone || ''}
                           onChange={(e) => handleUpdatePhone(emp.id, e.target.value)}
                           placeholder="04xx xxx xxx"
-                          className="pl-6 pr-2 py-1 rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white font-mono text-[11px] w-36 outline-none focus:border-blue-600"
+                          className="pl-6 pr-2 py-1 rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white font-mono text-[11px] w-32 outline-none focus:border-blue-600"
                         />
                       </div>
                     </td>
@@ -352,57 +372,60 @@ export default function StaffFleetTab({
                     </td>
 
                     <td className="py-3 px-3">
-                      {admin ? (
-                        isEditing ? (
-                          <div className="flex items-center gap-1">
-                            <input
-                              type="text"
-                              value={newPwValue}
-                              onChange={(e) => setNewPwValue(e.target.value)}
-                              className="w-24 border border-blue-400 rounded-md px-2 py-1 text-[11px] font-mono"
-                            />
-                            <button
-                              onClick={() => handleSavePassword(emp.id)}
-                              className="px-2 py-1 rounded-md bg-emerald-600 text-white font-bold text-[10.5px] cursor-pointer"
-                            >
-                              Save
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              setEditingPwId(emp.id);
-                              setNewPwValue(emp.password);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-[11px] cursor-pointer"
-                          >
-                            <KeyRound className="w-3 h-3" /> Set Password
-                          </button>
-                        )
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-semibold">
-                          <MessageSquare className="w-3 h-3 text-emerald-600" /> WhatsApp @tag
-                        </span>
-                      )}
+                      <select
+                        value={emp.todayAvailability || 'Available'}
+                        onChange={(e) => handleUpdateAvailability(emp.id, e.target.value)}
+                        className="border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold bg-white cursor-pointer"
+                      >
+                        {AVAILABILITY_STATUSES.map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
                     </td>
 
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
-                      <button
-                        onClick={() => handleToggleEmpActive(emp.id)}
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
-                          emp.active
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {emp.active ? 'Active' : 'Off'}
-                      </button>
-                      <button
-                        onClick={() => handleRemoveEmployee(emp.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer align-middle"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        {admin ? (
+                          isEditing ? (
+                            <>
+                              <input
+                                type="text"
+                                value={newPwValue}
+                                onChange={(e) => setNewPwValue(e.target.value)}
+                                className="w-20 border border-blue-400 rounded-md px-2 py-1 text-[11px] font-mono"
+                              />
+                              <button
+                                onClick={() => handleSavePassword(emp.id)}
+                                className="px-2 py-1 rounded-md bg-emerald-600 text-white font-bold text-[10.5px] cursor-pointer"
+                              >
+                                Save
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                setEditingPwId(emp.id);
+                                setNewPwValue(emp.password);
+                              }}
+                              className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 cursor-pointer"
+                              title="Change Admin password"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        ) : (
+                          <span className="p-1.5 text-emerald-600" title="WhatsApp @tag">
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                        <button
+                          onClick={() => handleRemoveEmployee(emp.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                          title="Remove employee"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -412,7 +435,7 @@ export default function StaffFleetTab({
         </div>
       </div>
 
-      {/* RIGHT: FLEET */}
+      {/* RIGHT: FLEET (6T, 8T, 10T ONLY) */}
       <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="p-5 border-b border-slate-100">
           <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-base">
@@ -420,7 +443,7 @@ export default function StaffFleetTab({
             Fleet Registry ({trucks.length} Trucks)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Add your trucks here — synced live with Roster &amp; Truck Service.
+            Truck types: 6T, 8T, 10T — synced live with Cloudflare D1.
           </p>
         </div>
 
@@ -434,12 +457,12 @@ export default function StaffFleetTab({
             value={trkRego}
             onChange={(e) => setTrkRego(e.target.value)}
             placeholder="Rego"
-            className="col-span-3 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold uppercase outline-none focus:border-blue-600"
+            className="col-span-4 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold uppercase outline-none focus:border-blue-600"
           />
           <select
             value={trkType}
             onChange={(e) => setTrkType(e.target.value)}
-            className="col-span-3 border border-slate-200 rounded-xl px-2 py-2 bg-white font-semibold"
+            className="col-span-3 border border-slate-200 rounded-xl px-2 py-2 bg-white font-bold"
           >
             {TRUCK_TYPES.map((t) => (
               <option key={t} value={t}>{t}</option>
@@ -450,7 +473,7 @@ export default function StaffFleetTab({
             value={trkOdo}
             onChange={(e) => setTrkOdo(e.target.value)}
             placeholder="Odo km"
-            className="col-span-4 border border-slate-200 rounded-xl px-2.5 py-2 bg-white outline-none focus:border-blue-600"
+            className="col-span-3 border border-slate-200 rounded-xl px-2.5 py-2 bg-white outline-none focus:border-blue-600"
           />
           <button
             type="submit"
@@ -463,7 +486,7 @@ export default function StaffFleetTab({
 
         {trucks.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
-            No trucks added yet. Enter a truck Rego above and click <strong>+</strong> to add your fleet.
+            No trucks added yet. Enter a truck Rego, choose 6T / 8T / 10T, and click <strong>+</strong>.
           </div>
         ) : (
           <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
@@ -471,7 +494,7 @@ export default function StaffFleetTab({
               <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
                 <tr>
                   <th className="py-3 px-4">Truck</th>
-                  <th className="py-3 px-3">Type</th>
+                  <th className="py-3 px-3">Size</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-4 text-right">Action</th>
                 </tr>
@@ -487,7 +510,7 @@ export default function StaffFleetTab({
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 font-semibold text-slate-600">{t.type}</td>
+                    <td className="py-3 px-3 font-bold text-slate-700">{t.type}</td>
                     <td className="py-3 px-3">
                       <select
                         value={t.status}
