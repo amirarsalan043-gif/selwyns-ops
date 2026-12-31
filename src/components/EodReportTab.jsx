@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
-  Printer,
   Download,
   Edit3,
   Check,
@@ -8,10 +7,22 @@ import {
   Plus,
   UserCheck,
   Zap,
+  FileDown,
+  FileText,
+  Trash2,
+  Cloud,
 } from 'lucide-react';
-import { formatTime12, calcDurationHours } from '../data/initialData';
+import { formatTime12, calcDurationHours, formatReturnsList } from '../data/initialData';
+import { generateExactCardPdf } from '../lib/eodPdf';
+import {
+  saveArchivedPdf,
+  fetchArchivedPdfDataUrl,
+  deleteArchivedPdfRecord,
+} from '../lib/db';
+import ReturnsBuilder from './ReturnsBuilder';
 
 export default function EodReportTab({
+  dateIso,
   dateLabel,
   runs,
   setRuns,
@@ -22,15 +33,19 @@ export default function EodReportTab({
   toggleIssueStatus,
   ecoTeam,
   standby,
+  savedPdfs,
+  setSavedPdfs,
   currentUser,
   showToast,
 }) {
   const [editMode, setEditMode] = useState(false);
   const [showNewIssue, setShowNewIssue] = useState(false);
-  const [issueTruck, setIssueTruck] = useState(trucks[0]?.rego || 'XB53');
+  const [issueTruck, setIssueTruck] = useState(trucks[0]?.rego || '');
   const [issueCategory, setIssueCategory] = useState('Redel / Return');
   const [issueSummary, setIssueSummary] = useState('');
   const [issueNotes, setIssueNotes] = useState('');
+  const [savingPdf, setSavingPdf] = useState(false);
+  const eodCardRef = useRef(null);
 
   const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
   const truckById = Object.fromEntries(trucks.map((t) => [t.id, t]));
@@ -62,22 +77,111 @@ export default function EodReportTab({
     );
   };
 
+  const editRunReturns = (runId, nextReturns) => {
+    setRuns((prev) =>
+      prev.map((r) =>
+        r.id === runId
+          ? {
+              ...r,
+              returns: nextReturns,
+              redelStatus: nextReturns.length > 0 ? 'ISSUE' : 'CLEAN',
+              redelText: formatReturnsList(nextReturns),
+              lastEditedBy: currentUser.name,
+            }
+          : r
+      )
+    );
+  };
+
   const handleLogIssue = (e) => {
     e.preventDefault();
     if (!issueSummary.trim()) return;
     addIssue({
-      truckRego: issueTruck,
+      truckRego: issueTruck || trucks[0]?.rego || 'GENERAL',
       category: issueCategory,
       summary: issueSummary.trim(),
       handledBy: currentUser.name,
       handlerRole: currentUser.role,
       status: 'Open',
-      notes: issueNotes.trim() || 'Logged on EOD sheet.',
+      notes: issueNotes.trim() || '',
     });
     setIssueSummary('');
     setIssueNotes('');
     setShowNewIssue(false);
     showToast(`Issue logged under ${currentUser.name}.`);
+  };
+
+  // Captures ONLY the exact EOD Report card pixel-for-pixel into a landscape PDF, downloads it, and saves to Cloudflare D1 / Archive
+  const handleSaveAndDownloadPdf = async () => {
+    setSavingPdf(true);
+    const wasEditing = editMode;
+    try {
+      if (wasEditing) {
+        setEditMode(false);
+        // Wait one frame so live inputs revert to clean report cells before capture
+        await new Promise((r) => setTimeout(r, 120));
+      }
+
+      const { fileName, dataUrl } = await generateExactCardPdf(
+        eodCardRef.current,
+        dateIso
+      );
+
+      const entry = {
+        id: `pdf-${Date.now()}`,
+        fileName,
+        dateIso,
+        dateLabel,
+        savedBy: currentUser.name,
+        savedAt: new Date().toLocaleString('en-AU', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        runCount: runs.length,
+        totalStops,
+        returnRows,
+        dataUrl,
+      };
+
+      const { savedToCloud } = await saveArchivedPdf(entry);
+
+      setSavedPdfs((prev) => [
+        { ...entry, cloudSaved: savedToCloud, dataUrl: savedToCloud ? '' : dataUrl },
+        ...prev.filter((p) => p.fileName !== fileName),
+      ]);
+
+      showToast(
+        savedToCloud
+          ? `Saved ${fileName} to Cloudflare D1 & downloaded!`
+          : `Saved ${fileName} to PDF Archive & downloaded!`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Could not generate PDF. Please try again.');
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
+  const reDownloadArchivedPdf = async (entry) => {
+    const dataUrl = await fetchArchivedPdfDataUrl(entry);
+    if (!dataUrl) {
+      showToast('Could not fetch archived PDF.');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = entry.fileName;
+    a.click();
+    showToast(`Downloaded ${entry.fileName}.`);
+  };
+
+  const deleteArchivedPdf = async (id) => {
+    await deleteArchivedPdfRecord(id);
+    setSavedPdfs((prev) => prev.filter((p) => p.id !== id));
+    showToast('Removed PDF from archive.');
   };
 
   const exportPayrollCsv = () => {
@@ -107,21 +211,21 @@ export default function EodReportTab({
     const blob = new Blob([csv], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'Selwyns-EOD-Payroll-26-Dec-2026.csv';
+    a.download = `Selwyns-Payroll-${dateIso}.csv`;
     a.click();
     showToast('Payroll CSV downloaded.');
   };
 
   return (
     <div className="space-y-6">
-      {/* Action Bar */}
+      {/* Top Action Bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900">
-            Auto-Generated EOD Report &amp; Daily Issues
+            End of Day Report &amp; Permanent PDF Archive
           </h2>
           <p className="text-xs text-slate-500">
-            Toggle <strong>Edit EOD Live</strong> anytime for mid-day swaps or time adjustments.
+            Always generates &amp; saves a branded 1-page landscape PDF copy for your manager.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -143,12 +247,80 @@ export default function EodReportTab({
             <Download className="w-3.5 h-3.5" /> Payroll CSV
           </button>
           <button
-            onClick={() => window.print()}
-            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0D254F] hover:bg-[#13356E] text-white inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={handleSaveAndDownloadPdf}
+            disabled={savingPdf}
+            className="px-4 py-2 rounded-xl text-xs font-bold bg-[#0D254F] hover:bg-[#13356E] text-white inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
           >
-            <Printer className="w-3.5 h-3.5 text-sky-300" /> Print / Save PDF
+            <FileDown className="w-4 h-4 text-sky-300" />
+            {savingPdf ? 'Saving PDF...' : 'Save & Download EOD PDF'}
           </button>
         </div>
+      </div>
+
+      {/* SAVED EOD PDF ARCHIVE */}
+      <div className="no-print bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-blue-50/40">
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-blue-700" />
+            <h3 className="font-bold text-slate-900 text-sm">
+              Saved EOD PDF Archive ({savedPdfs.length})
+            </h3>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500">
+            Every saved EOD PDF is stored here for instant re-download
+          </span>
+        </div>
+
+        {savedPdfs.length === 0 ? (
+          <div className="p-5 text-xs text-slate-500 flex items-center justify-between flex-wrap gap-3">
+            <span>
+              No EOD PDFs archived yet. Click <strong>Save &amp; Download EOD PDF</strong> above to generate and store today&apos;s official PDF report.
+            </span>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {savedPdfs.map((pdf) => (
+              <div
+                key={pdf.id}
+                className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-slate-50/70"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-red-50 border border-red-200 text-red-600 font-black text-[10px] flex items-center justify-center shrink-0">
+                    PDF
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-slate-900 flex items-center gap-2">
+                      {pdf.fileName}
+                      {pdf.cloudSaved && (
+                        <span className="inline-flex items-center gap-1 text-[10px] bg-blue-50 text-blue-800 px-2 py-0.5 rounded-full font-bold">
+                          <Cloud className="w-3 h-3" /> Cloudflare D1
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {pdf.dateLabel} · {pdf.runCount} runs · {pdf.totalStops} stops / {pdf.returnRows} returns · Saved by <strong>{pdf.savedBy}</strong> ({pdf.savedAt})
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => reDownloadArchivedPdf(pdf)}
+                    className="px-3 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-sky-300" /> Download PDF
+                  </button>
+                  <button
+                    onClick={() => deleteArchivedPdf(pdf.id)}
+                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                    title="Delete archived PDF"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ADMIN ISSUE HANDLER LOG */}
@@ -190,6 +362,7 @@ export default function EodReportTab({
                 onChange={(e) => setIssueTruck(e.target.value)}
                 className="w-full border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold"
               >
+                <option value="GENERAL">GENERAL</option>
                 {trucks.map((t) => (
                   <option key={t.id} value={t.rego}>{t.rego}</option>
                 ))}
@@ -217,7 +390,7 @@ export default function EodReportTab({
                 required
                 value={issueSummary}
                 onChange={(e) => setIssueSummary(e.target.value)}
-                placeholder="What happened?"
+                placeholder="Describe issue..."
                 className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
               />
             </div>
@@ -227,7 +400,7 @@ export default function EodReportTab({
                 type="text"
                 value={issueNotes}
                 onChange={(e) => setIssueNotes(e.target.value)}
-                placeholder="Resolution / follow-up..."
+                placeholder="Action taken..."
                 className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
               />
             </div>
@@ -242,58 +415,67 @@ export default function EodReportTab({
           </form>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase text-slate-400">
-                <th className="py-2.5 px-4">Truck</th>
-                <th className="py-2.5 px-3">Category</th>
-                <th className="py-2.5 px-3">Issue &amp; Notes</th>
-                <th className="py-2.5 px-3">Admin</th>
-                <th className="py-2.5 px-3">Time</th>
-                <th className="py-2.5 px-4 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {issues.map((iss) => (
-                <tr key={iss.id}>
-                  <td className="py-2.5 px-4 font-black text-slate-900">{iss.truckRego}</td>
-                  <td className="py-2.5 px-3">
-                    <span className="font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                      {iss.category}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="font-semibold text-slate-900">{iss.summary}</div>
-                    <div className="text-[11px] text-slate-500">{iss.notes}</div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <span className="inline-flex items-center gap-1 font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
-                      <UserCheck className="w-3 h-3" /> {iss.handledBy}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-500 tabular-nums">{iss.timestamp}</td>
-                  <td className="py-2.5 px-4 text-right">
-                    <button
-                      onClick={() => toggleIssueStatus(iss.id)}
-                      className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] cursor-pointer ${
-                        iss.status === 'Resolved'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-red-100 text-red-800'
-                      }`}
-                    >
-                      {iss.status}
-                    </button>
-                  </td>
+        {issues.length === 0 ? (
+          <div className="p-5 text-xs text-slate-500">
+            No issues logged for {dateLabel}. Click <strong>Log Issue</strong> if any returns, gear issues, or swaps occur.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase text-slate-400">
+                  <th className="py-2.5 px-4">Truck</th>
+                  <th className="py-2.5 px-3">Category</th>
+                  <th className="py-2.5 px-3">Issue &amp; Notes</th>
+                  <th className="py-2.5 px-3">Admin</th>
+                  <th className="py-2.5 px-3">Time</th>
+                  <th className="py-2.5 px-4 text-right">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {issues.map((iss) => (
+                  <tr key={iss.id}>
+                    <td className="py-2.5 px-4 font-black text-slate-900">{iss.truckRego}</td>
+                    <td className="py-2.5 px-3">
+                      <span className="font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                        {iss.category}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-slate-900">{iss.summary}</div>
+                      {iss.notes && <div className="text-[11px] text-slate-500">{iss.notes}</div>}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className="inline-flex items-center gap-1 font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
+                        <UserCheck className="w-3 h-3" /> {iss.handledBy}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-500 tabular-nums">{iss.timestamp}</td>
+                    <td className="py-2.5 px-4 text-right">
+                      <button
+                        onClick={() => toggleIssueStatus(iss.id)}
+                        className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] cursor-pointer ${
+                          iss.status === 'Resolved'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-red-100 text-red-800'
+                        }`}
+                      >
+                        {iss.status}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* PRINTABLE 1-PAGE SELWYNS DARK BLUE EOD SHEET */}
-      <div className="bg-white border-2 border-[#0D254F] rounded-2xl overflow-hidden shadow-xs">
+      {/* LIVE SELWYNS EOD REPORT SHEET (ONLY THIS CARD IS CAPTURED INTO THE PDF!) */}
+      <div
+        ref={eodCardRef}
+        className="bg-white border-2 border-[#0D254F] rounded-2xl overflow-hidden shadow-xs"
+      >
         <div className="grid grid-cols-1 md:grid-cols-12 bg-[#0D254F] text-white border-b-2 border-[#0D254F]">
           <div className="md:col-span-6 p-4">
             <div className="text-[10px] font-extrabold tracking-widest text-sky-300">
@@ -344,233 +526,226 @@ export default function EodReportTab({
               </tr>
             </thead>
             <tbody>
-              {runs.map((r) => {
-                const trk = truckById[r.truckId];
-                const drv = empById[r.driverId];
-                const off = empById[r.offsiderId];
-                const truckIssues = issues.filter((i) => i.truckRego === trk?.rego);
-                const handlerNames = [...new Set(truckIssues.map((i) => i.handledBy))];
+              {runs.length === 0 ? (
+                <tr>
+                  <td colSpan={14} className="p-8 text-center text-slate-500">
+                    No runs rostered yet for {dateLabel}. Add runs on the <strong>Roster</strong> tab and they will populate here automatically.
+                  </td>
+                </tr>
+              ) : (
+                runs.map((r) => {
+                  const trk = truckById[r.truckId];
+                  const drv = empById[r.driverId];
+                  const off = empById[r.offsiderId];
+                  const truckIssues = issues.filter((i) => i.truckRego === trk?.rego);
+                  const handlerNames = [...new Set(truckIssues.map((i) => i.handledBy))];
 
-                return (
-                  <tr key={r.id}>
-                    <td className="p-2 border border-slate-200 bg-blue-50 font-extrabold text-center text-blue-950">
-                      {r.wave}
-                    </td>
+                  return (
+                    <tr key={r.id}>
+                      <td className="p-2 border border-slate-200 bg-blue-50 font-extrabold text-center text-blue-950">
+                        {r.wave}
+                      </td>
 
-                    <td className="p-2 border border-slate-200">
-                      {editMode ? (
-                        <div className="space-y-1">
-                          <select
-                            value={r.driverId}
-                            onChange={(e) => editRunField(r.id, 'driverId', e.target.value)}
-                            className="border rounded px-1 py-0.5 text-xs font-bold w-full"
-                          >
-                            {employees.map((e) => (
-                              <option key={e.id} value={e.id}>{e.name}</option>
-                            ))}
-                          </select>
-                          <select
-                            value={r.offsiderId}
-                            onChange={(e) => editRunField(r.id, 'offsiderId', e.target.value)}
-                            className="border rounded px-1 py-0.5 text-xs w-full"
-                          >
-                            {employees.map((e) => (
-                              <option key={e.id} value={e.id}>{e.name}</option>
-                            ))}
-                          </select>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="font-extrabold text-slate-900">
-                            {drv?.name || 'TBD'}{' '}
-                            {r.loginOverride && (
-                              <span className="text-[10px] bg-blue-100 text-blue-900 px-1 rounded">
-                                LOGIN: {r.loginOverride}
+                      <td className="p-2 border border-slate-200">
+                        {editMode ? (
+                          <div className="space-y-1">
+                            <select
+                              value={r.driverId}
+                              onChange={(e) => editRunField(r.id, 'driverId', e.target.value)}
+                              className="border rounded px-1 py-0.5 text-xs font-bold w-full"
+                            >
+                              <option value="">-- Driver --</option>
+                              {employees.map((e) => (
+                                <option key={e.id} value={e.id}>{e.name}</option>
+                              ))}
+                            </select>
+                            <select
+                              value={r.offsiderId}
+                              onChange={(e) => editRunField(r.id, 'offsiderId', e.target.value)}
+                              className="border rounded px-1 py-0.5 text-xs w-full"
+                            >
+                              <option value="">-- Offsider --</option>
+                              {employees.map((e) => (
+                                <option key={e.id} value={e.id}>{e.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="font-extrabold text-slate-900">
+                              {drv?.name || 'TBD'}{' '}
+                              {r.loginOverride && (
+                                <span className="text-[10px] bg-blue-100 text-blue-900 px-1 rounded">
+                                  LOGIN: {r.loginOverride}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-slate-600 font-semibold">{off?.name || 'TBD'}</div>
+                          </>
+                        )}
+                      </td>
+
+                      <td className="p-2 border border-slate-200 text-center font-bold">
+                        {trk?.type || '10T'}
+                      </td>
+                      <td className="p-2 border border-slate-200 text-center font-black">
+                        {trk?.rego || 'TBD'}
+                      </td>
+                      <td
+                        className={`p-2 border border-slate-200 font-bold ${
+                          r.adhoc ? 'bg-blue-50 text-blue-950' : ''
+                        }`}
+                      >
+                        {r.area || '—'}
+                      </td>
+                      <td className="p-2 border border-slate-200 text-center font-bold">
+                        {r.adhoc ? 'ADHOC' : `${r.volPct}% - ${r.stops} STOPS`}
+                      </td>
+
+                      <td className="p-2 border border-slate-200 text-center tabular-nums">
+                        {editMode ? (
+                          <input
+                            type="time"
+                            value={r.signIn}
+                            onChange={(e) => editRunField(r.id, 'signIn', e.target.value)}
+                            className="border rounded px-1 py-0.5 text-xs font-bold"
+                          />
+                        ) : (
+                          <div>
+                            <div className="font-bold">{formatTime12(r.signIn)}</div>
+                            {r.signInSource === 'AUTO' && (
+                              <span className="text-[9.5px] text-emerald-700 font-bold inline-flex items-center gap-0.5">
+                                <Zap className="w-2.5 h-2.5" /> Auto
+                              </span>
+                            )}
+                            {r.signInSource?.startsWith('EDITED:') && (
+                              <span className="text-[9.5px] text-blue-700 font-bold block">
+                                ✏️ {r.signInSource.replace('EDITED:', '')}
                               </span>
                             )}
                           </div>
-                          <div className="text-slate-600 font-semibold">{off?.name || 'TBD'}</div>
-                        </>
-                      )}
-                    </td>
+                        )}
+                      </td>
 
-                    <td className="p-2 border border-slate-200 text-center font-bold">
-                      {trk?.type || '10T'}
-                    </td>
-                    <td className="p-2 border border-slate-200 text-center font-black">
-                      {trk?.rego || 'TBD'}
-                    </td>
-                    <td
-                      className={`p-2 border border-slate-200 font-bold ${
-                        r.adhoc ? 'bg-blue-50 text-blue-950' : ''
-                      }`}
-                    >
-                      {r.area}
-                    </td>
-                    <td className="p-2 border border-slate-200 text-center font-bold">
-                      {r.adhoc ? 'ADHOC' : `${r.volPct}% - ${r.stops} STOPS`}
-                    </td>
+                      <td className="p-2 border border-slate-200 text-center tabular-nums">
+                        {editMode ? (
+                          <input
+                            type="time"
+                            value={r.depart}
+                            onChange={(e) => editRunField(r.id, 'depart', e.target.value)}
+                            className="border rounded px-1 py-0.5 text-xs"
+                          />
+                        ) : (
+                          formatTime12(r.depart)
+                        )}
+                      </td>
 
-                    <td className="p-2 border border-slate-200 text-center tabular-nums">
-                      {editMode ? (
-                        <input
-                          type="time"
-                          value={r.signIn}
-                          onChange={(e) => editRunField(r.id, 'signIn', e.target.value)}
-                          className="border rounded px-1 py-0.5 text-xs font-bold"
-                        />
-                      ) : (
-                        <div>
-                          <div className="font-bold">{formatTime12(r.signIn)}</div>
-                          {r.signInSource === 'AUTO' && (
-                            <span className="text-[9.5px] text-emerald-700 font-bold inline-flex items-center gap-0.5">
-                              <Zap className="w-2.5 h-2.5" /> Auto
-                            </span>
-                          )}
-                          {r.signInSource?.startsWith('EDITED:') && (
-                            <span className="text-[9.5px] text-blue-700 font-bold block">
-                              ✏️ {r.signInSource.replace('EDITED:', '')}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </td>
+                      <td
+                        className={`p-2 border border-slate-200 text-center tabular-nums ${
+                          !r.signedOff ? 'bg-red-50 text-red-800' : ''
+                        }`}
+                      >
+                        {editMode ? (
+                          <input
+                            type="time"
+                            value={r.endTrip}
+                            onChange={(e) => editRunField(r.id, 'endTrip', e.target.value)}
+                            className="border rounded px-1 py-0.5 text-xs font-bold"
+                          />
+                        ) : r.signedOff ? (
+                          <div>
+                            <div className="font-black">{formatTime12(r.endTrip)}</div>
+                            {r.endTripSource === 'AUTO' && (
+                              <span className="text-[9.5px] text-emerald-700 font-bold inline-flex items-center gap-0.5">
+                                <Zap className="w-2.5 h-2.5" /> Auto
+                              </span>
+                            )}
+                            {r.endTripSource?.startsWith('EDITED:') && (
+                              <span className="text-[9.5px] text-blue-700 font-bold block">
+                                ✏️ {r.endTripSource.replace('EDITED:', '')}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-extrabold">PENDING</span>
+                        )}
+                      </td>
 
-                    <td className="p-2 border border-slate-200 text-center tabular-nums">
-                      {editMode ? (
-                        <input
-                          type="time"
-                          value={r.depart}
-                          onChange={(e) => editRunField(r.id, 'depart', e.target.value)}
-                          className="border rounded px-1 py-0.5 text-xs"
-                        />
-                      ) : (
-                        formatTime12(r.depart)
-                      )}
-                    </td>
+                      <td className="p-2 border border-slate-200 text-center font-bold tabular-nums">
+                        {calcDurationHours(r.signIn, r.endTrip)}
+                      </td>
 
-                    <td
-                      className={`p-2 border border-slate-200 text-center tabular-nums ${
-                        !r.signedOff ? 'bg-red-50 text-red-800' : ''
-                      }`}
-                    >
-                      {editMode ? (
-                        <input
-                          type="time"
-                          value={r.endTrip}
-                          onChange={(e) => editRunField(r.id, 'endTrip', e.target.value)}
-                          className="border rounded px-1 py-0.5 text-xs font-bold"
-                        />
-                      ) : r.signedOff ? (
-                        <div>
-                          <div className="font-black">{formatTime12(r.endTrip)}</div>
-                          {r.endTripSource === 'AUTO' && (
-                            <span className="text-[9.5px] text-emerald-700 font-bold inline-flex items-center gap-0.5">
-                              <Zap className="w-2.5 h-2.5" /> Auto
-                            </span>
-                          )}
-                          {r.endTripSource?.startsWith('EDITED:') && (
-                            <span className="text-[9.5px] text-blue-700 font-bold block">
-                              ✏️ {r.endTripSource.replace('EDITED:', '')}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="font-extrabold">PENDING</span>
-                      )}
-                    </td>
+                      <td
+                        className={`p-2 border border-slate-200 font-bold text-center whitespace-pre-line ${
+                          editMode
+                            ? 'bg-white text-slate-900 min-w-[230px]'
+                            : r.redelStatus === 'CLEAN'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {editMode ? (
+                          <ReturnsBuilder
+                            compact
+                            items={Array.isArray(r.returns) ? r.returns : []}
+                            onChange={(next) => editRunReturns(r.id, next)}
+                          />
+                        ) : (
+                          r.redelText
+                        )}
+                      </td>
 
-                    <td className="p-2 border border-slate-200 text-center font-bold tabular-nums">
-                      {calcDurationHours(r.signIn, r.endTrip)}
-                    </td>
-
-                    <td
-                      className={`p-2 border border-slate-200 font-bold text-center ${
-                        r.redelStatus === 'CLEAN'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-red-600 text-white'
-                      }`}
-                    >
-                      {editMode ? (
-                        <div className="space-y-1 text-slate-900">
+                      <td
+                        className={`p-2 border border-slate-200 font-bold text-center ${
+                          r.gearCheck === 'ON BOARD'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {editMode ? (
                           <select
-                            value={r.redelStatus}
-                            onChange={(e) => {
-                              const st = e.target.value;
-                              editRunField(r.id, 'redelStatus', st);
-                              if (st === 'CLEAN') editRunField(r.id, 'redelText', 'CLEAN SHEET');
-                            }}
-                            className="bg-white rounded px-1 py-0.5 text-[11px] w-full"
+                            value={r.gearCheck}
+                            onChange={(e) => editRunField(r.id, 'gearCheck', e.target.value)}
+                            className="bg-white text-slate-900 rounded px-1 py-0.5 text-[11px]"
                           >
-                            <option value="CLEAN">CLEAN</option>
-                            <option value="ISSUE">ISSUE</option>
+                            <option value="ON BOARD">ON BOARD</option>
+                            <option value="NO TOOL BAG">NO TOOL BAG</option>
+                            <option value="NO DRILL">NO DRILL</option>
+                            <option value="NO FUEL CARD">NO FUEL CARD</option>
                           </select>
-                          {r.redelStatus === 'ISSUE' && (
-                            <input
-                              type="text"
-                              value={r.redelText}
-                              onChange={(e) =>
-                                editRunField(r.id, 'redelText', e.target.value.toUpperCase())
-                              }
-                              className="bg-white rounded px-1 py-0.5 text-[11px] w-full"
-                            />
-                          )}
-                        </div>
-                      ) : (
-                        r.redelText
-                      )}
-                    </td>
+                        ) : (
+                          r.gearCheck
+                        )}
+                      </td>
 
-                    <td
-                      className={`p-2 border border-slate-200 font-bold text-center ${
-                        r.gearCheck === 'ON BOARD'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-red-600 text-white'
-                      }`}
-                    >
-                      {editMode ? (
-                        <select
-                          value={r.gearCheck}
-                          onChange={(e) => editRunField(r.id, 'gearCheck', e.target.value)}
-                          className="bg-white text-slate-900 rounded px-1 py-0.5 text-[11px]"
-                        >
-                          <option value="ON BOARD">ON BOARD</option>
-                          <option value="NO TOOL BAG">NO TOOL BAG</option>
-                          <option value="NO DRILL">NO DRILL</option>
-                          <option value="NO FUEL CARD">NO FUEL CARD</option>
-                        </select>
-                      ) : (
-                        r.gearCheck
-                      )}
-                    </td>
+                      <td
+                        className={`p-2 border border-slate-200 font-bold text-center ${
+                          r.damage === 'N'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {editMode ? (
+                          <select
+                            value={r.damage}
+                            onChange={(e) => editRunField(r.id, 'damage', e.target.value)}
+                            className="bg-white text-slate-900 rounded px-1 py-0.5 text-[11px]"
+                          >
+                            <option value="N">N</option>
+                            <option value="Y">Y</option>
+                          </select>
+                        ) : (
+                          r.damage
+                        )}
+                      </td>
 
-                    <td
-                      className={`p-2 border border-slate-200 font-bold text-center ${
-                        r.damage === 'N'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-red-600 text-white'
-                      }`}
-                    >
-                      {editMode ? (
-                        <select
-                          value={r.damage}
-                          onChange={(e) => editRunField(r.id, 'damage', e.target.value)}
-                          className="bg-white text-slate-900 rounded px-1 py-0.5 text-[11px]"
-                        >
-                          <option value="N">N</option>
-                          <option value="Y">Y</option>
-                        </select>
-                      ) : (
-                        r.damage
-                      )}
-                    </td>
-
-                    <td className="p-2 border border-slate-200 text-center font-bold text-blue-900 bg-blue-50/40">
-                      {handlerNames.length > 0 ? handlerNames.join(', ') : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
+                      <td className="p-2 border border-slate-200 text-center font-bold text-blue-900 bg-blue-50/40">
+                        {handlerNames.length > 0 ? handlerNames.join(', ') : '—'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -597,24 +772,26 @@ export default function EodReportTab({
               </tbody>
             </table>
 
-            <table className="w-full border-collapse bg-white">
-              <thead>
-                <tr className="bg-[#0D254F] text-white text-[10.5px]">
-                  <th className="p-1.5 border border-blue-950 text-left w-28">ECO TEAM</th>
-                  <th className="p-1.5 border border-blue-950 text-left">ASSIGNED YARD TRUCKS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ecoTeam.map((eco) => (
-                  <tr key={eco.lead}>
-                    <td className="p-1.5 border border-slate-200 font-extrabold">{eco.lead}</td>
-                    <td className="p-1.5 border border-slate-200 font-mono text-[11px]">
-                      {eco.trucks}
-                    </td>
+            {ecoTeam.length > 0 && (
+              <table className="w-full border-collapse bg-white">
+                <thead>
+                  <tr className="bg-[#0D254F] text-white text-[10.5px]">
+                    <th className="p-1.5 border border-blue-950 text-left w-28">ECO TEAM</th>
+                    <th className="p-1.5 border border-blue-950 text-left">ECO YARD TRUCKS</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {ecoTeam.map((eco) => (
+                    <tr key={eco.lead}>
+                      <td className="p-1.5 border border-slate-200 font-extrabold">{eco.lead}</td>
+                      <td className="p-1.5 border border-slate-200 font-mono text-[11px]">
+                        {eco.trucks}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
 
           <div className="md:col-span-5 bg-white border border-slate-200 rounded-xl p-3 flex flex-col justify-between text-[11px]">

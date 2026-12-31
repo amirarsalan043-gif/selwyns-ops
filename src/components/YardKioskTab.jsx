@@ -8,9 +8,11 @@ import {
   MapPin,
   ShieldCheck,
 } from 'lucide-react';
-import { formatTime12 } from '../data/initialData';
+import { formatTime12, formatReturnsList } from '../data/initialData';
+import ReturnsBuilder from './ReturnsBuilder';
 
 export default function YardKioskTab({
+  dateLabel,
   runs,
   setRuns,
   employees,
@@ -27,28 +29,25 @@ export default function YardKioskTab({
     new Date().toLocaleTimeString([], { hour12: false })
   );
   const [qrSeconds, setQrSeconds] = useState(30);
-  const [qrToken, setQrToken] = useState('SLW-4821-K9');
+  const [qrToken, setQrToken] = useState('SLW-1024-A1');
 
   const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
   const truckById = Object.fromEntries(trucks.map((t) => [t.id, t]));
   const selectedRun = runs.find((r) => r.id === selectedRunId) || runs[0];
 
-  const [formEndTime, setFormEndTime] = useState('14:45');
-  const [formRedelStatus, setFormRedelStatus] = useState('ISSUE');
-  const [formRedelText, setFormRedelText] = useState('1 X F BAR FRIDGE');
+  const [formEndTime, setFormEndTime] = useState('');
+  const [formReturns, setFormReturns] = useState([]);
   const [formGearCheck, setFormGearCheck] = useState('ON BOARD');
   const [formDamage, setFormDamage] = useState('N');
 
   useEffect(() => {
     if (!selectedRun) return;
-    setFormEndTime(selectedRun.endTrip || '14:45');
-    setFormRedelStatus(selectedRun.redelStatus || 'CLEAN');
-    setFormRedelText(
-      selectedRun.redelStatus === 'CLEAN' ? '' : selectedRun.redelText
-    );
+    const nowHHMM = new Date().toTimeString().slice(0, 5);
+    setFormEndTime(selectedRun.endTrip || nowHHMM);
+    setFormReturns(Array.isArray(selectedRun.returns) ? selectedRun.returns : []);
     setFormGearCheck(selectedRun.gearCheck || 'ON BOARD');
     setFormDamage(selectedRun.damage || 'N');
-  }, [selectedRunId]);
+  }, [selectedRunId, runs.length]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -77,14 +76,13 @@ export default function YardKioskTab({
     showToast(`Auto Sign-In logged for ${rego} at ${formatTime12(nowHHMM)}.`);
   };
 
-  const handleRoadEndTrip = (run) => {
-    const suburb = run.area.split('-').pop()?.trim() || 'Karana Downs';
+  const handleDepartStamp = (run) => {
+    const nowHHMM = new Date().toTimeString().slice(0, 5);
     setRuns((prev) =>
-      prev.map((r) =>
-        r.id === run.id ? { ...r, roadEnd: '14:18', roadSuburb: suburb } : r
-      )
+      prev.map((r) => (r.id === run.id ? { ...r, depart: nowHHMM } : r))
     );
-    showToast(`Last stop logged at 2:18 PM (${suburb}).`);
+    const rego = truckById[run.truckId]?.rego || 'Truck';
+    showToast(`Depart depot logged for ${rego} at ${formatTime12(nowHHMM)}.`);
   };
 
   const handleCompleteSignOff = () => {
@@ -92,10 +90,9 @@ export default function YardKioskTab({
     const rego = truckById[selectedRun.truckId]?.rego || 'Truck';
     const drv = empById[selectedRun.driverId]?.name || 'Driver';
     const off = empById[selectedRun.offsiderId]?.name || 'Offsider';
-    const finalRedelText =
-      formRedelStatus === 'CLEAN'
-        ? 'CLEAN SHEET'
-        : formRedelText.trim().toUpperCase() || '1 X RETURN ITEM';
+
+    const hasReturns = formReturns.length > 0;
+    const finalRedelText = formatReturnsList(formReturns);
 
     setRuns((prev) =>
       prev.map((r) =>
@@ -104,7 +101,8 @@ export default function YardKioskTab({
               ...r,
               endTrip: formEndTime,
               endTripSource: 'AUTO',
-              redelStatus: formRedelStatus,
+              returns: formReturns,
+              redelStatus: hasReturns ? 'ISSUE' : 'CLEAN',
               redelText: finalRedelText,
               gearCheck: formGearCheck,
               damage: formDamage,
@@ -122,7 +120,7 @@ export default function YardKioskTab({
         handledBy: currentUser.name,
         handlerRole: currentUser.role,
         status: 'Open',
-        notes: 'Logged automatically from Yard Kiosk checklist.',
+        notes: 'Logged automatically from Yard Kiosk.',
       });
     }
     if (formDamage === 'Y') {
@@ -133,7 +131,7 @@ export default function YardKioskTab({
         handledBy: currentUser.name,
         handlerRole: currentUser.role,
         status: 'Open',
-        notes: 'Photo verification pending review.',
+        notes: 'Inspection required.',
       });
     }
 
@@ -144,7 +142,7 @@ export default function YardKioskTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left: Yard Tablet Kiosk Simulator — Selwyns Dark Blue */}
+      {/* Left: Yard Kiosk */}
       <div className="lg:col-span-7 bg-[#081A38] rounded-3xl p-4 shadow-xl text-white">
         <div className="bg-slate-50 text-slate-900 rounded-2xl overflow-hidden">
           <div className="bg-[#0D254F] text-white px-5 py-4 flex items-center justify-between">
@@ -153,14 +151,14 @@ export default function YardKioskTab({
                 SELWYNS YARD KIOSK — KEY DESK
               </div>
               <div className="text-[11px] text-blue-200/80">
-                Tap NFC card or scan rotating QR at key drop
+                NFC Card Tap or Rotating Yard QR for start &amp; finish times
               </div>
             </div>
             <div className="text-right">
               <div className="text-xl font-black text-sky-300 tabular-nums">
                 {clock}
               </div>
-              <div className="text-[10px] text-blue-200/70">Sat 26 Dec 2026</div>
+              <div className="text-[10px] text-blue-200/70">{dateLabel}</div>
             </div>
           </div>
 
@@ -226,55 +224,61 @@ export default function YardKioskTab({
 
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                Select a Crew to Simulate Yard Tap:
+                Select Today&apos;s Rostered Crew:
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                {runs.map((r) => {
-                  const rego = truckById[r.truckId]?.rego || 'TBD';
-                  const drv = empById[r.driverId]?.name || 'TBD';
-                  const off = empById[r.offsiderId]?.name || 'TBD';
-                  const isSel = selectedRun?.id === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      onClick={() => setSelectedRunId(r.id)}
-                      className={`text-left p-3 rounded-xl border-2 transition cursor-pointer ${
-                        isSel
-                          ? 'border-blue-600 bg-blue-50'
-                          : !r.signedOff
-                          ? 'border-red-300 bg-red-50/70 hover:border-red-400'
-                          : 'border-slate-200 bg-white hover:border-blue-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="font-black text-sm text-slate-900">{rego}</span>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            r.signedOff
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}
-                        >
-                          {r.signedOff ? 'Done' : 'Pending'}
-                        </span>
-                      </div>
-                      <div className="font-bold text-xs text-slate-800 truncate">
-                        {drv} + {off}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                        In: {formatTime12(r.signIn)} · Out:{' '}
-                        {r.signedOff ? formatTime12(r.endTrip) : 'PENDING'}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {runs.length === 0 ? (
+                <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
+                  No runs rostered yet for {dateLabel}. Add runs on the <strong>Roster</strong> tab first.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {runs.map((r) => {
+                    const rego = truckById[r.truckId]?.rego || 'TBD';
+                    const drv = empById[r.driverId]?.name || 'TBD';
+                    const off = empById[r.offsiderId]?.name || 'TBD';
+                    const isSel = selectedRun?.id === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        onClick={() => setSelectedRunId(r.id)}
+                        className={`text-left p-3 rounded-xl border-2 transition cursor-pointer ${
+                          isSel
+                            ? 'border-blue-600 bg-blue-50'
+                            : !r.signedOff
+                            ? 'border-red-300 bg-red-50/70 hover:border-red-400'
+                            : 'border-slate-200 bg-white hover:border-blue-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="font-black text-sm text-slate-900">{rego}</span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              r.signedOff
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-red-100 text-red-800'
+                            }`}
+                          >
+                            {r.signedOff ? 'Done' : 'Pending'}
+                          </span>
+                        </div>
+                        <div className="font-bold text-xs text-slate-800 truncate">
+                          {drv} + {off}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                          In: {formatTime12(r.signIn)} · Out:{' '}
+                          {r.signedOff ? formatTime12(r.endTrip) : 'PENDING'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Right: Sign-Off Form */}
+      {/* Right: Sign-Off & Multiple Returns Form */}
       <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col">
         {selectedRun ? (
           <>
@@ -285,7 +289,7 @@ export default function YardKioskTab({
                   {empById[selectedRun.driverId]?.name || 'TBD'} &amp;{' '}
                   {empById[selectedRun.offsiderId]?.name || 'TBD'}
                 </h2>
-                <p className="text-xs text-slate-500">{selectedRun.area}</p>
+                <p className="text-xs text-slate-500">{selectedRun.area || 'No area set'}</p>
               </div>
               <span
                 className={`text-xs font-bold px-2.5 py-1 rounded-full ${
@@ -294,7 +298,7 @@ export default function YardKioskTab({
                     : 'bg-red-100 text-red-800'
                 }`}
               >
-                {selectedRun.signedOff ? 'Signed Off' : 'Awaiting Key Drop'}
+                {selectedRun.signedOff ? 'Signed Off' : 'Pending'}
               </span>
             </div>
 
@@ -306,37 +310,35 @@ export default function YardKioskTab({
                 >
                   <div className="font-bold text-slate-800 flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-blue-700" />
-                    Tap Morning Sign-In
+                    Stamp Sign-In Now
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Current: {formatTime12(selectedRun.signIn)}
                   </div>
                 </button>
                 <button
-                  onClick={() => handleRoadEndTrip(selectedRun)}
+                  onClick={() => handleDepartStamp(selectedRun)}
                   className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 text-left cursor-pointer transition"
                 >
                   <div className="font-bold text-slate-800 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-blue-700" />
-                    Log Last Stop Time
+                    Stamp Depart Now
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    {selectedRun.roadEnd
-                      ? `${formatTime12(selectedRun.roadEnd)} (${selectedRun.roadSuburb})`
-                      : 'Not logged yet'}
+                    Current: {formatTime12(selectedRun.depart)}
                   </div>
                 </button>
               </div>
 
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 flex items-center gap-2 font-medium">
                 <ShieldCheck className="w-4 h-4 shrink-0 text-blue-700" />
-                NFC Card verified + verification photo captured. Complete Yard Sign-Off:
+                Complete End-of-Day Sign-Off (add multiple returns if needed):
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    1. Yard Sign-Off Time
+                    1. End Trip / Sign-Off Time
                   </label>
                   <input
                     type="time"
@@ -346,27 +348,23 @@ export default function YardKioskTab({
                   />
                 </div>
 
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    2. Returns / Redeliveries
-                  </label>
-                  <select
-                    value={formRedelStatus}
-                    onChange={(e) => setFormRedelStatus(e.target.value)}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 font-semibold bg-slate-50 focus:bg-white outline-none"
-                  >
-                    <option value="CLEAN">✅ CLEAN SHEET (No returns)</option>
-                    <option value="ISSUE">🔴 Returns / Failed / Swapover</option>
-                  </select>
-                  {formRedelStatus === 'ISSUE' && (
-                    <input
-                      type="text"
-                      value={formRedelText}
-                      onChange={(e) => setFormRedelText(e.target.value)}
-                      placeholder="e.g. 1 X F BAR FRIDGE"
-                      className="w-full mt-2 border border-slate-200 rounded-xl px-3 py-2 font-semibold outline-none focus:border-blue-600"
-                    />
-                  )}
+                {/* MULTIPLE RETURNS BUILDER (Appliances + Sizes) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-700">
+                      2. Returns / Redeliveries ({formReturns.length === 0 ? 'CLEAN SHEET' : `${formReturns.length} items`})
+                    </label>
+                    {formReturns.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFormReturns([])}
+                        className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        Reset to Clean Sheet
+                      </button>
+                    )}
+                  </div>
+                  <ReturnsBuilder items={formReturns} onChange={setFormReturns} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -412,7 +410,9 @@ export default function YardKioskTab({
             </div>
           </>
         ) : (
-          <div className="p-6 text-sm text-slate-500">No runs rostered yet.</div>
+          <div className="p-8 text-center text-xs text-slate-500">
+            Add runs in the <strong>Roster</strong> tab to manage Yard Sign-In &amp; Sign-Off here.
+          </div>
         )}
       </div>
     </div>

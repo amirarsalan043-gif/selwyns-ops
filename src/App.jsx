@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   ClipboardList,
   CreditCard,
@@ -13,18 +13,26 @@ import {
   X,
   CheckCircle2,
   ShieldCheck,
+  Database,
+  Cloud,
 } from 'lucide-react';
 import {
   INITIAL_EMPLOYEES,
   INITIAL_TRUCKS,
   INITIAL_RUNS,
   INITIAL_ISSUES,
-  INITIAL_ECO_TEAM,
   INITIAL_SERVICE_BOOKINGS,
   isAdminRole,
   isWorkableAvailability,
   getInitials,
+  getTodayIso,
+  formatIsoDateLong,
 } from './data/initialData';
+import {
+  loadWorkspace,
+  saveWorkspace,
+  clearLocalCache,
+} from './lib/db';
 import LoginScreen from './components/LoginScreen';
 import RosterTab from './components/RosterTab';
 import YardKioskTab from './components/YardKioskTab';
@@ -35,16 +43,16 @@ import StaffFleetTab from './components/StaffFleetTab';
 
 const PAGE_META = {
   roster: {
-    title: 'Daily Roster & WhatsApp Dispatch',
-    subtitle: 'Assign available trucks and crews, then publish to Main Group & Private DMs.',
+    title: 'Daily Roster & WhatsApp Copy-Paste',
+    subtitle: 'Assign available trucks & crews, then copy the formatted @number roster for WhatsApp Group.',
   },
   kiosk: {
     title: 'Yard Sign-In & Sign-Off Desk',
-    subtitle: 'Capture automated start and end times via NFC Card Tap or Rotating Yard QR.',
+    subtitle: 'Capture start/end times, multiple returns, fuel/tool bag/drill & damage checks.',
   },
   eod: {
-    title: 'End of Day Report & Issue Log',
-    subtitle: 'Live-synced report with flexible overrides, Admin issue tracking, and PDF/CSV export.',
+    title: 'End of Day Report & PDF Archive',
+    subtitle: 'Live-synced EOD sheet, Admin issue tracking, Payroll CSV & saved PDF archive.',
   },
   availability: {
     title: 'Employee Availability',
@@ -56,24 +64,69 @@ const PAGE_META = {
   },
   staff: {
     title: 'Staff, Fleet & Admins',
-    subtitle: 'Manage employees, trucks, roles, and Admin login passwords.',
+    subtitle: 'Add employees with mobile numbers, add trucks, assign roles, and manage Admin passwords.',
   },
 };
 
 export default function App() {
-  const [dateLabel] = useState('Saturday, 26 December 2026');
+  const [dateIso, setDateIso] = useState(getTodayIso());
   const [employees, setEmployees] = useState(INITIAL_EMPLOYEES);
   const [trucks, setTrucks] = useState(INITIAL_TRUCKS);
   const [runs, setRuns] = useState(INITIAL_RUNS);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
-  const [ecoTeam] = useState(INITIAL_ECO_TEAM);
+  const [savedPdfs, setSavedPdfs] = useState([]);
+
+  const [hydrated, setHydrated] = useState(false);
+  const [storageSource, setStorageSource] = useState('local');
 
   const [loggedInUserId, setLoggedInUserId] = useState(null);
   const [activeTab, setActiveTab] = useState('roster');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [waPublishedAt, setWaPublishedAt] = useState('');
   const [toast, setToast] = useState('');
+
+  const saveTimerRef = useRef(null);
+
+  // Load persisted data (Cloudflare D1 or LocalStorage) once on startup
+  useEffect(() => {
+    let mounted = true;
+    loadWorkspace().then(({ source, data, pdfs }) => {
+      if (!mounted) return;
+      if (data) {
+        if (data.dateIso) setDateIso(data.dateIso);
+        if (Array.isArray(data.employees)) setEmployees(data.employees);
+        if (Array.isArray(data.trucks)) setTrucks(data.trucks);
+        if (Array.isArray(data.runs)) setRuns(data.runs);
+        if (Array.isArray(data.issues)) setIssues(data.issues);
+        if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
+      }
+      if (Array.isArray(pdfs)) setSavedPdfs(pdfs);
+      setStorageSource(source);
+      setHydrated(true);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Auto-save whenever state changes (after initial hydration)
+  useEffect(() => {
+    if (!hydrated) return;
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveWorkspace({
+        dateIso,
+        employees,
+        trucks,
+        runs,
+        issues,
+        serviceBookings,
+      }).then((src) => setStorageSource(src));
+    }, 350);
+    return () => clearTimeout(saveTimerRef.current);
+  }, [hydrated, dateIso, employees, trucks, runs, issues, serviceBookings]);
+
+  const dateLabel = formatIsoDateLong(dateIso);
 
   const currentUser =
     employees.find((e) => e.id === loggedInUserId && isAdminRole(e.role)) || null;
@@ -87,15 +140,47 @@ export default function App() {
       .map((e) => e.name),
   };
 
+  // Dynamic Eco Team derived from Eco Team staff + Eco Yard trucks
+  const ecoYardTrucksStr = trucks
+    .filter((t) => t.status === 'Eco Yard')
+    .map((t) => t.rego)
+    .join(', ');
+  const ecoTeam = employees
+    .filter((e) => e.active && e.role === 'Eco Team')
+    .map((e) => ({
+      lead: e.name,
+      trucks: ecoYardTrucksStr || 'No Eco Yard trucks assigned',
+    }));
+
   const showToast = (msg) => {
     setToast(msg);
     clearTimeout(window.__selwynsToast);
     window.__selwynsToast = setTimeout(() => setToast(''), 3600);
   };
 
+  const handleCreateFirstAdmin = ({ name, username, password }) => {
+    const newAdmin = {
+      id: `emp-${Date.now()}`,
+      name,
+      username,
+      password,
+      phone: '',
+      role: 'Admin',
+      farEyeLogin: '',
+      active: true,
+      todayAvailability: 'Available',
+      weeklyAvail: { Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false },
+      availNote: '',
+    };
+    setEmployees([newAdmin]);
+    setLoggedInUserId(newAdmin.id);
+    setActiveTab('staff');
+    showToast(`Created Admin ${name} — add your staff and trucks now!`);
+  };
+
   const handleLoginSuccess = (emp) => {
     setLoggedInUserId(emp.id);
-    setActiveTab('roster');
+    setActiveTab(trucks.length === 0 ? 'staff' : 'roster');
     showToast(`Signed in as ${emp.name}.`);
   };
 
@@ -104,15 +189,6 @@ export default function App() {
     setLoggedInUserId(null);
     setMobileMenuOpen(false);
     if (prevName) showToast(`Signed out ${prevName}.`);
-  };
-
-  const handlePublishWhatsApp = (dmCount) => {
-    const now = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    setWaPublishedAt(now);
-    showToast(`Published to Main Group Chat + ${dmCount} Private DMs at ${now}.`);
   };
 
   const addIssue = (newIssue) => {
@@ -142,20 +218,31 @@ export default function App() {
     );
   };
 
-  const resetDemo = () => {
+  const clearAllData = () => {
+    const ok = window.confirm(
+      'Reset ALL employees, trucks, runs, service logs, and archived PDFs back to empty?'
+    );
+    if (!ok) return;
+    clearLocalCache();
+    setDateIso(getTodayIso());
     setEmployees(INITIAL_EMPLOYEES);
     setTrucks(INITIAL_TRUCKS);
     setRuns(INITIAL_RUNS);
     setIssues(INITIAL_ISSUES);
     setServiceBookings(INITIAL_SERVICE_BOOKINGS);
-    setWaPublishedAt('');
-    showToast('Demo data reset to Saturday 26 Dec.');
+    setSavedPdfs([]);
+    setLoggedInUserId(null);
+    showToast('All data cleared.');
   };
 
   if (!currentUser) {
     return (
       <>
-        <LoginScreen employees={employees} onLoginSuccess={handleLoginSuccess} />
+        <LoginScreen
+          employees={employees}
+          onLoginSuccess={handleLoginSuccess}
+          onCreateFirstAdmin={handleCreateFirstAdmin}
+        />
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 bg-[#0B1F3A] text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-blue-800/70 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
@@ -180,7 +267,7 @@ export default function App() {
           id: 'kiosk',
           label: 'Yard Sign-In / Off',
           icon: CreditCard,
-          badge: pendingSignOffs > 0 ? `${pendingSignOffs}` : '✓',
+          badge: pendingSignOffs > 0 ? `${pendingSignOffs}` : runs.length > 0 ? '✓' : null,
           badgeStyle:
             pendingSignOffs > 0
               ? 'bg-red-500/20 text-red-200 border border-red-400/30'
@@ -188,9 +275,9 @@ export default function App() {
         },
         {
           id: 'eod',
-          label: 'EOD Report & Issues',
+          label: 'EOD Report & PDFs',
           icon: FileSpreadsheet,
-          badge: openIssuesCount > 0 ? `${openIssuesCount}` : null,
+          badge: openIssuesCount > 0 ? `${openIssuesCount}` : savedPdfs.length > 0 ? `${savedPdfs.length} pdf` : null,
           badgeStyle: 'bg-sky-400/20 text-sky-200 border border-sky-400/30',
         },
       ],
@@ -274,8 +361,22 @@ export default function App() {
           ))}
         </div>
 
-        {/* Admin Profile + Sign Out */}
+        {/* Storage Status + Admin Profile */}
         <div className="p-3.5 border-t border-white/10 space-y-2.5">
+          <div className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[10.5px] font-semibold flex items-center gap-1.5 text-blue-200/80">
+            {storageSource === 'cloudflare-d1' ? (
+              <>
+                <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                Cloudflare D1 Synced
+              </>
+            ) : (
+              <>
+                <Database className="w-3.5 h-3.5 text-sky-300" />
+                Local Mode (Ready for D1)
+              </>
+            )}
+          </div>
+
           <div className="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
               {getInitials(currentUser.name)}
@@ -292,10 +393,10 @@ export default function App() {
 
           <div className="grid grid-cols-2 gap-2">
             <button
-              onClick={resetDemo}
+              onClick={clearAllData}
               className="py-2 rounded-lg bg-white/5 hover:bg-white/10 text-blue-100/80 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
+              <RotateCcw className="w-3.5 h-3.5" /> Clear
             </button>
             <button
               onClick={handleLogout}
@@ -376,10 +477,15 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
-              <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-xs font-semibold text-slate-700">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
                 <Calendar className="w-3.5 h-3.5 text-blue-700" />
-                {dateLabel}
-              </span>
+                <input
+                  type="date"
+                  value={dateIso}
+                  onChange={(e) => setDateIso(e.target.value)}
+                  className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                />
+              </div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900">
                 <span className="w-2 h-2 rounded-full bg-blue-600" />
                 {currentUser.name}
@@ -397,13 +503,13 @@ export default function App() {
               employees={employees}
               trucks={trucks}
               standby={standby}
-              waPublishedAt={waPublishedAt}
-              onPublishWhatsApp={handlePublishWhatsApp}
+              onGoToStaff={() => setActiveTab('staff')}
               showToast={showToast}
             />
           )}
           {activeTab === 'kiosk' && (
             <YardKioskTab
+              dateLabel={dateLabel}
               runs={runs}
               setRuns={setRuns}
               employees={employees}
@@ -415,6 +521,7 @@ export default function App() {
           )}
           {activeTab === 'eod' && (
             <EodReportTab
+              dateIso={dateIso}
               dateLabel={dateLabel}
               runs={runs}
               setRuns={setRuns}
@@ -425,6 +532,8 @@ export default function App() {
               toggleIssueStatus={toggleIssueStatus}
               ecoTeam={ecoTeam}
               standby={standby}
+              savedPdfs={savedPdfs}
+              setSavedPdfs={setSavedPdfs}
               currentUser={currentUser}
               showToast={showToast}
             />

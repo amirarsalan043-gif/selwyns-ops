@@ -12,7 +12,14 @@ import {
   Wrench,
   MessageSquare,
 } from 'lucide-react';
-import { ROLES, TRUCK_TYPES, TRUCK_STATUSES, getInitials, isAdminRole } from '../data/initialData';
+import {
+  ROLES,
+  TRUCK_TYPES,
+  TRUCK_STATUSES,
+  getInitials,
+  isAdminRole,
+  getTodayIso,
+} from '../data/initialData';
 
 export default function StaffFleetTab({
   employees,
@@ -24,7 +31,7 @@ export default function StaffFleetTab({
   showToast,
 }) {
   const [empName, setEmpName] = useState('');
-  const [empPhone, setEmpPhone] = useState('+61 4');
+  const [empPhone, setEmpPhone] = useState('');
   const [empRole, setEmpRole] = useState('Driver');
   const [empUsername, setEmpUsername] = useState('');
   const [empPassword, setEmpPassword] = useState('');
@@ -32,6 +39,7 @@ export default function StaffFleetTab({
   const [trkRego, setTrkRego] = useState('');
   const [trkType, setTrkType] = useState('10T');
   const [trkStatus, setTrkStatus] = useState('Available');
+  const [trkOdo, setTrkOdo] = useState('');
 
   const [editingPwId, setEditingPwId] = useState(null);
   const [newPwValue, setNewPwValue] = useState('');
@@ -45,7 +53,12 @@ export default function StaffFleetTab({
   const handleAddEmployee = (e) => {
     e.preventDefault();
     const cleanName = empName.trim().toUpperCase();
+    const cleanPhone = empPhone.trim();
     if (!cleanName) return;
+    if (!addingAdmin && !cleanPhone) {
+      showToast('Please enter a mobile number so this employee can be @tagged in WhatsApp.');
+      return;
+    }
 
     const cleanUser = addingAdmin
       ? empUsername.trim().toLowerCase() || cleanName.toLowerCase().replace(/\s+/g, '')
@@ -57,7 +70,7 @@ export default function StaffFleetTab({
       name: cleanName,
       username: cleanUser,
       password: cleanPw,
-      phone: empPhone.trim() || '+61 400 000 000',
+      phone: cleanPhone,
       role: empRole,
       farEyeLogin: cleanName,
       active: true,
@@ -69,11 +82,17 @@ export default function StaffFleetTab({
     setEmpName('');
     setEmpUsername('');
     setEmpPassword('');
-    setEmpPhone('+61 4');
+    setEmpPhone('');
     showToast(
       addingAdmin
         ? `Added Admin ${cleanName} (${cleanUser} / ${cleanPw}).`
-        : `Added ${cleanName} (${empRole}).`
+        : `Added ${cleanName} (${empRole}) with mobile ${cleanPhone}.`
+    );
+  };
+
+  const handleUpdatePhone = (id, phone) => {
+    setEmployees((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, phone } : e))
     );
   };
 
@@ -139,21 +158,24 @@ export default function StaffFleetTab({
       showToast(`Truck ${clean} already exists.`);
       return;
     }
+    const odo = Number(trkOdo) || 0;
+    const today = getTodayIso();
     setTrucks((prev) => [
       {
         id: `trk-${Date.now()}`,
         rego: clean,
         type: trkType,
         status: trkStatus,
-        odometerKm: 50000,
-        nextServiceKm: 60000,
-        nextServiceDate: '2027-03-01',
-        regoExpiry: '2027-09-01',
-        coiExpiry: '2027-09-15',
+        odometerKm: odo,
+        nextServiceKm: odo + 10000,
+        nextServiceDate: today,
+        regoExpiry: today,
+        coiExpiry: today,
       },
       ...prev,
     ]);
     setTrkRego('');
+    setTrkOdo('');
     showToast(`Added Truck ${clean} (${trkType}).`);
   };
 
@@ -181,10 +203,10 @@ export default function StaffFleetTab({
           <div>
             <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-base">
               <Users className="w-4 h-4 text-blue-700" />
-              Staff, Roles &amp; Admins ({employees.length})
+              Employees, Mobile Numbers &amp; Admins ({employees.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Only <strong>Admin</strong> accounts have app logins. Drivers &amp; Offsiders receive WhatsApp rosters only.
+              Mobile numbers are used to auto-generate <strong>@tags</strong> in the WhatsApp Group roster.
             </p>
           </div>
           <span className="text-[11px] font-bold bg-blue-50 text-blue-900 border border-blue-200 px-2.5 py-1 rounded-full inline-flex items-center gap-1">
@@ -202,14 +224,15 @@ export default function StaffFleetTab({
               required
               value={empName}
               onChange={(e) => setEmpName(e.target.value)}
-              placeholder="Name (e.g. MARCUS)"
+              placeholder="Employee Name"
               className="sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold outline-none focus:border-blue-600"
             />
             <input
-              type="text"
+              type="tel"
+              required={!addingAdmin}
               value={empPhone}
               onChange={(e) => setEmpPhone(e.target.value)}
-              placeholder="WhatsApp +61 4..."
+              placeholder="Mobile (e.g. 0412 345 678)"
               className="sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 bg-white outline-none focus:border-blue-600"
             />
             <select
@@ -255,7 +278,7 @@ export default function StaffFleetTab({
             <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
               <tr>
                 <th className="py-3 px-4">Employee</th>
-                <th className="py-3 px-3">WhatsApp</th>
+                <th className="py-3 px-3">Mobile Number</th>
                 <th className="py-3 px-3">Role</th>
                 <th className="py-3 px-3">App Access</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -299,10 +322,17 @@ export default function StaffFleetTab({
                       </div>
                     </td>
 
-                    <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-emerald-600" /> {emp.phone}
-                      </span>
+                    <td className="py-3 px-3">
+                      <div className="relative flex items-center">
+                        <Phone className="w-3 h-3 text-emerald-600 absolute left-2" />
+                        <input
+                          type="tel"
+                          value={emp.phone || ''}
+                          onChange={(e) => handleUpdatePhone(emp.id, e.target.value)}
+                          placeholder="04xx xxx xxx"
+                          className="pl-6 pr-2 py-1 rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white font-mono text-[11px] w-36 outline-none focus:border-blue-600"
+                        />
+                      </div>
                     </td>
 
                     <td className="py-3 px-3">
@@ -351,7 +381,7 @@ export default function StaffFleetTab({
                         )
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-semibold">
-                          <MessageSquare className="w-3 h-3 text-emerald-600" /> WhatsApp Only
+                          <MessageSquare className="w-3 h-3 text-emerald-600" /> WhatsApp @tag
                         </span>
                       )}
                     </td>
@@ -390,7 +420,7 @@ export default function StaffFleetTab({
             Fleet Registry ({trucks.length} Trucks)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Synced live with Roster &amp; Truck Service Schedules.
+            Add your trucks here — synced live with Roster &amp; Truck Service.
           </p>
         </div>
 
@@ -403,8 +433,8 @@ export default function StaffFleetTab({
             required
             value={trkRego}
             onChange={(e) => setTrkRego(e.target.value)}
-            placeholder="Rego (XB99)"
-            className="col-span-4 border border-slate-200 rounded-xl px-3 py-2 bg-white font-bold uppercase outline-none focus:border-blue-600"
+            placeholder="Rego"
+            className="col-span-3 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold uppercase outline-none focus:border-blue-600"
           />
           <select
             value={trkType}
@@ -415,75 +445,80 @@ export default function StaffFleetTab({
               <option key={t} value={t}>{t}</option>
             ))}
           </select>
-          <select
-            value={trkStatus}
-            onChange={(e) => setTrkStatus(e.target.value)}
-            className="col-span-3 border border-slate-200 rounded-xl px-2 py-2 bg-white font-semibold"
-          >
-            {TRUCK_STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
+          <input
+            type="number"
+            value={trkOdo}
+            onChange={(e) => setTrkOdo(e.target.value)}
+            placeholder="Odo km"
+            className="col-span-4 border border-slate-200 rounded-xl px-2.5 py-2 bg-white outline-none focus:border-blue-600"
+          />
           <button
             type="submit"
             className="col-span-2 bg-[#0D254F] hover:bg-[#13356E] text-white font-bold rounded-xl py-2 inline-flex items-center justify-center cursor-pointer"
+            title="Add truck"
           >
             <Plus className="w-4 h-4 text-sky-300" />
           </button>
         </form>
 
-        <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
-              <tr>
-                <th className="py-3 px-4">Truck</th>
-                <th className="py-3 px-3">Type</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {trucks.map((t) => (
-                <tr key={t.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-4 font-black text-slate-900">
-                    {t.rego}
-                    {assignedTruckIds.has(t.id) && (
-                      <span className="ml-1.5 text-[9.5px] bg-blue-100 text-blue-900 font-bold px-1.5 py-0.5 rounded-full">
-                        Booked
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-slate-600">{t.type}</td>
-                  <td className="py-3 px-3">
-                    <select
-                      value={t.status}
-                      onChange={(e) => handleTruckStatus(t.id, e.target.value)}
-                      className={`border rounded-lg px-2 py-1 text-xs font-bold cursor-pointer ${
-                        t.status === 'Available'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                          : t.status === 'In Workshop'
-                          ? 'bg-red-50 border-red-200 text-red-900'
-                          : 'bg-slate-100 border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {TRUCK_STATUSES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={() => handleRemoveTruck(t.id)}
-                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
+        {trucks.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500">
+            No trucks added yet. Enter a truck Rego above and click <strong>+</strong> to add your fleet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="py-3 px-4">Truck</th>
+                  <th className="py-3 px-3">Type</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-4 text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {trucks.map((t) => (
+                  <tr key={t.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-black text-slate-900">
+                      {t.rego}
+                      {assignedTruckIds.has(t.id) && (
+                        <span className="ml-1.5 text-[9.5px] bg-blue-100 text-blue-900 font-bold px-1.5 py-0.5 rounded-full">
+                          Booked
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 font-semibold text-slate-600">{t.type}</td>
+                    <td className="py-3 px-3">
+                      <select
+                        value={t.status}
+                        onChange={(e) => handleTruckStatus(t.id, e.target.value)}
+                        className={`border rounded-lg px-2 py-1 text-xs font-bold cursor-pointer ${
+                          t.status === 'Available'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : t.status === 'In Workshop'
+                            ? 'bg-red-50 border-red-200 text-red-900'
+                            : 'bg-slate-100 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {TRUCK_STATUSES.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        onClick={() => handleRemoveTruck(t.id)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="p-3.5 bg-slate-50 border-t border-slate-100 text-xs font-semibold text-slate-600 flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5">
