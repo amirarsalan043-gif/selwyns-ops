@@ -9,15 +9,10 @@ import {
   AlertCircle,
   Phone,
 } from 'lucide-react';
-import { isAdminRole } from '../data/initialData';
+import { apiLogin, apiSignup } from '../lib/db';
 
-export default function LoginScreen({
-  employees,
-  onLoginSuccess,
-  onSignUpAdmin,
-}) {
-  const adminAccounts = employees.filter((e) => e.active && isAdminRole(e.role));
-  const [tab, setTab] = useState(adminAccounts.length === 0 ? 'signup' : 'signin');
+export default function LoginScreen({ hasAdmins, onAuthenticated }) {
+  const [tab, setTab] = useState(hasAdmins ? 'signin' : 'signup');
 
   const [firstName, setFirstName] = useState('');
   const [surname, setSurname] = useState('');
@@ -25,60 +20,51 @@ export default function LoginScreen({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setLoading(true);
 
-    if (tab === 'signup') {
-      const cleanFirst = firstName.trim();
-      const cleanSurname = surname.trim();
-      const cleanUser = username.trim().toLowerCase();
-      if (!cleanFirst || !cleanUser) {
-        setError('Please enter your Name and Username.');
+    try {
+      if (tab === 'signup') {
+        if (!firstName.trim() || !username.trim()) {
+          setError('Please enter your Name and Username.');
+          return;
+        }
+        if (password.trim().length < 4) {
+          setError('Password must be at least 4 characters.');
+          return;
+        }
+        const res = await apiSignup({
+          firstName: firstName.trim(),
+          surname: surname.trim(),
+          phone: phone.trim(),
+          username: username.trim().toLowerCase(),
+          password: password.trim(),
+        });
+        if (!res.ok) {
+          setError(res.error || 'Could not create Admin account.');
+          return;
+        }
+        onAuthenticated(res.user, res.mode, true);
         return;
       }
-      if (password.trim().length < 4) {
-        setError('Password must be at least 4 characters.');
-        return;
-      }
-      if (
-        employees.some(
-          (emp) => emp.username?.toLowerCase() === cleanUser
-        )
-      ) {
-        setError('That username is already taken. Try another or switch to Sign In.');
-        return;
-      }
-      onSignUpAdmin({
-        firstName: cleanFirst,
-        surname: cleanSurname,
-        phone: phone.trim(),
-        username: cleanUser,
-        password: password.trim(),
+
+      const res = await apiLogin({
+        username: username.trim().toLowerCase(),
+        password,
       });
-      return;
+      if (!res.ok) {
+        setError(res.error || 'Invalid username or password.');
+        return;
+      }
+      onAuthenticated(res.user, res.mode, false);
+    } finally {
+      setLoading(false);
     }
-
-    // Sign In
-    const cleanUser = username.trim().toLowerCase();
-    const matched = employees.find(
-      (emp) =>
-        emp.active &&
-        (emp.username?.toLowerCase() === cleanUser ||
-          emp.name.toLowerCase() === cleanUser)
-    );
-
-    if (!matched || !isAdminRole(matched.role)) {
-      setError('Admin account not found. Click Sign Up to create an Admin account.');
-      return;
-    }
-    if (matched.password !== password) {
-      setError('Incorrect password.');
-      return;
-    }
-    onLoginSuccess(matched);
   };
 
   return (
@@ -124,10 +110,9 @@ export default function LoginScreen({
           </div>
         </div>
 
-        {/* RIGHT FORM — CLEAN SIGN IN / SIGN UP */}
+        {/* RIGHT FORM — SIGN IN / SIGN UP */}
         <div className="lg:col-span-6 p-8 sm:p-10 flex flex-col justify-center bg-white">
           <div className="max-w-sm w-full mx-auto">
-            {/* Sign In / Sign Up Switcher */}
             <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl text-xs font-bold mb-6">
               <button
                 type="button"
@@ -267,9 +252,14 @@ export default function LoginScreen({
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-950/20 transition cursor-pointer mt-2"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-950/20 transition cursor-pointer mt-2 disabled:opacity-60"
               >
-                {tab === 'signin' ? 'Sign In' : 'Sign Up & Enter'}{' '}
+                {loading
+                  ? 'Please wait...'
+                  : tab === 'signin'
+                  ? 'Sign In'
+                  : 'Sign Up & Enter'}{' '}
                 <ArrowRight className="w-4 h-4 text-sky-300" />
               </button>
             </form>

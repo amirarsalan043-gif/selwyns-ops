@@ -1,12 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ClipboardList,
-  CreditCard,
+  UserCheck,
   FileSpreadsheet,
   Users,
   CalendarCheck,
   Wrench,
-  RotateCcw,
   LogOut,
   Calendar,
   Menu,
@@ -15,6 +14,7 @@ import {
   ShieldCheck,
   Database,
   Cloud,
+  RefreshCw,
 } from 'lucide-react';
 import {
   INITIAL_EMPLOYEES,
@@ -22,16 +22,16 @@ import {
   INITIAL_RUNS,
   INITIAL_ISSUES,
   INITIAL_SERVICE_BOOKINGS,
-  isAdminRole,
   isWorkableAvailability,
   getInitials,
   getTodayIso,
   formatIsoDateLong,
 } from './data/initialData';
 import {
+  checkAuthSession,
+  apiLogout,
   loadWorkspace,
   saveWorkspace,
-  clearLocalCache,
 } from './lib/db';
 import LoginScreen from './components/LoginScreen';
 import RosterTab from './components/RosterTab';
@@ -44,15 +44,15 @@ import StaffFleetTab from './components/StaffFleetTab';
 const PAGE_META = {
   roster: {
     title: 'Daily Roster & WhatsApp Copy-Paste',
-    subtitle: 'Assign available trucks & crews, then copy the formatted @number roster for WhatsApp Group.',
+    subtitle: 'Search & assign trucks and crews, then copy the @number roster for WhatsApp Group.',
   },
   kiosk: {
-    title: 'Yard Sign-In & Sign-Off Desk',
-    subtitle: 'Capture start/end times, multiple returns, fuel/tool bag/drill & damage checks.',
+    title: 'Sign-In & Sign-Off',
+    subtitle: 'Mark Drivers & Offsiders "Here" individually in the morning; sign off trucks together at EOD.',
   },
   eod: {
     title: 'End of Day Report & Issues',
-    subtitle: 'Live-synced EOD sheet, Admin issue tracking, and direct local PDF & Payroll CSV download.',
+    subtitle: 'Live-synced EOD sheet, Admin issue tracking, and local PDF & Payroll CSV downloads.',
   },
   availability: {
     title: 'Employee Availability',
@@ -64,7 +64,7 @@ const PAGE_META = {
   },
   staff: {
     title: 'Staff, Fleet & Admins',
-    subtitle: 'Add employees with mobile numbers, add trucks, assign roles, and manage Admin passwords.',
+    subtitle: 'Manage employees, mobile numbers, 6T/8T/10T trucks, and Admin passwords.',
   },
 };
 
@@ -76,45 +76,100 @@ export default function App() {
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
 
+  const [authChecked, setAuthChecked] = useState(false);
+  const [hasAdmins, setHasAdmins] = useState(true);
+  const [currentUser, setCurrentUser] = useState(null);
+
   const [hydrated, setHydrated] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [storageSource, setStorageSource] = useState('local');
   const [dbError, setDbError] = useState('');
 
-  const [loggedInUserId, setLoggedInUserId] = useState(null);
   const [activeTab, setActiveTab] = useState('roster');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
 
   const saveTimerRef = useRef(null);
 
-  // Load persisted data (Cloudflare D1 or LocalStorage) when app loads or date changes
+  const showToast = (msg) => {
+    setToast(msg);
+    clearTimeout(window.__selwynsToast);
+    window.__selwynsToast = setTimeout(() => setToast(''), 3600);
+  };
+
+  // 1. Check secure HttpOnly session cookie on startup
   useEffect(() => {
     let mounted = true;
-    setHydrated(false);
-    loadWorkspace(dateIso).then(({ source, data, error }) => {
+    checkAuthSession().then((res) => {
       if (!mounted) return;
-      if (data) {
-        if (Array.isArray(data.employees)) setEmployees(data.employees);
-        if (Array.isArray(data.trucks)) setTrucks(data.trucks);
-        if (Array.isArray(data.runs)) setRuns(data.runs);
-        if (Array.isArray(data.issues)) setIssues(data.issues);
-        if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
-      } else {
-        setRuns([]);
-        setIssues([]);
+      setStorageSource(res.mode);
+      setHasAdmins(res.hasAdmins);
+      if (res.authenticated && res.user) {
+        setCurrentUser(res.user);
       }
-      setStorageSource(source);
-      setDbError(error || '');
-      setHydrated(true);
+      setAuthChecked(true);
     });
     return () => {
       mounted = false;
     };
-  }, [dateIso]);
+  }, []);
 
-  // Auto-save whenever state changes (after initial hydration)
+  // 2. Fetch workspace data from Cloudflare D1 (or local dev)
+  const refreshFromServer = useCallback(
+    async (targetDate, { quiet = true } = {}) => {
+      setSyncing(true);
+      try {
+        const { source, data, error } = await loadWorkspace(targetDate);
+        if (error === 'UNAUTHENTICATED') {
+          setCurrentUser(null);
+          return;
+        }
+        if (data) {
+          if (Array.isArray(data.employees)) setEmployees(data.employees);
+          if (Array.isArray(data.trucks)) setTrucks(data.trucks);
+          if (Array.isArray(data.runs)) setRuns(data.runs);
+          if (Array.isArray(data.issues)) setIssues(data.issues);
+          if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
+        }
+        setStorageSource(source);
+        setDbError(error || '');
+        setHydrated(true);
+        if (!quiet) {
+          showToast(
+            source === 'cloudflare-d1'
+              ? 'Synced latest data from Cloudflare D1.'
+              : 'Refreshed local data.'
+          );
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    []
+  );
+
+  // Load whenever authenticated user or selected date changes
   useEffect(() => {
-    if (!hydrated) return;
+    if (!currentUser) return;
+    setHydrated(false);
+    refreshFromServer(dateIso, { quiet: true });
+  }, [currentUser, dateIso, refreshFromServer]);
+
+  // Refresh quietly when returning to the browser tab so multiple Admins stay in sync
+  useEffect(() => {
+    if (!currentUser) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshFromServer(dateIso, { quiet: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [currentUser, dateIso, refreshFromServer]);
+
+  // Auto-save edits to Cloudflare D1 (debounced)
+  useEffect(() => {
+    if (!hydrated || !currentUser) return;
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       saveWorkspace({
@@ -127,15 +182,18 @@ export default function App() {
       }).then(({ source, error }) => {
         setStorageSource(source);
         setDbError(error || '');
+        // Clear transient plaintext newPassword after it has been hashed & saved
+        if (!error && employees.some((e) => e.newPassword)) {
+          setEmployees((prev) =>
+            prev.map((e) => (e.newPassword ? { ...e, newPassword: '' } : e))
+          );
+        }
       });
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [hydrated, dateIso, employees, trucks, runs, issues, serviceBookings]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, issues, serviceBookings]);
 
   const dateLabel = formatIsoDateLong(dateIso);
-
-  const currentUser =
-    employees.find((e) => e.id === loggedInUserId && isAdminRole(e.role)) || null;
 
   const standby = {
     in: employees
@@ -146,68 +204,21 @@ export default function App() {
       .map((e) => e.name),
   };
 
-  // Dynamic Eco Team derived from Eco Team staff + Eco Yard trucks
-  const ecoYardTrucksStr = trucks
-    .filter((t) => t.status === 'Eco Yard')
-    .map((t) => t.rego)
-    .join(', ');
-  const ecoTeam = employees
-    .filter((e) => e.active && e.role === 'Eco Team')
-    .map((e) => ({
-      lead: e.name,
-      trucks: ecoYardTrucksStr || 'No Eco Yard trucks assigned',
-    }));
+  const ecoTeam = [];
 
-  const showToast = (msg) => {
-    setToast(msg);
-    clearTimeout(window.__selwynsToast);
-    window.__selwynsToast = setTimeout(() => setToast(''), 3600);
+  const handleAuthenticated = (user, mode, isSignup) => {
+    setStorageSource(mode);
+    setCurrentUser(user);
+    setHasAdmins(true);
+    setActiveTab(isSignup ? 'staff' : 'roster');
+    showToast(`Signed in as ${user.name}.`);
   };
 
-  const handleSignUpAdmin = ({ firstName, surname, phone, username, password }) => {
-    const fullName = `${firstName} ${surname}`.trim().toUpperCase();
-    const newAdmin = {
-      id: `emp-${Date.now()}`,
-      firstName,
-      surname,
-      name: fullName,
-      username,
-      password,
-      phone: phone || '',
-      role: 'Admin',
-      active: true,
-      todayAvailability: 'Available',
-      weeklyAvail: { Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false },
-      availNote: '',
-    };
-    const nextEmployees = [newAdmin, ...employees];
-    setEmployees(nextEmployees);
-    setLoggedInUserId(newAdmin.id);
-    setActiveTab(trucks.length === 0 ? 'staff' : 'roster');
-    // Immediately write to Cloudflare D1 so new account is persisted right away
-    saveWorkspace({
-      dateIso,
-      employees: nextEmployees,
-      trucks,
-      runs,
-      issues,
-      serviceBookings,
-    }).then(({ source, error }) => {
-      setStorageSource(source);
-      setDbError(error || '');
-    });
-    showToast(`Signed up & logged in as ${fullName}.`);
-  };
-
-  const handleLoginSuccess = (emp) => {
-    setLoggedInUserId(emp.id);
-    setActiveTab(trucks.length === 0 ? 'staff' : 'roster');
-    showToast(`Signed in as ${emp.name}.`);
-  };
-
-  const handleLogout = () => {
+  const handleLogout = async () => {
     const prevName = currentUser?.name;
-    setLoggedInUserId(null);
+    await apiLogout();
+    setCurrentUser(null);
+    setHydrated(false);
     setMobileMenuOpen(false);
     if (prevName) showToast(`Signed out ${prevName}.`);
   };
@@ -239,30 +250,18 @@ export default function App() {
     );
   };
 
-  const clearAllData = () => {
-    const ok = window.confirm(
-      'Reset ALL employees, trucks, runs, and service logs back to empty?'
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#07142B] flex items-center justify-center text-white text-sm font-bold">
+        Loading Selwyns Ops...
+      </div>
     );
-    if (!ok) return;
-    clearLocalCache();
-    setDateIso(getTodayIso());
-    setEmployees(INITIAL_EMPLOYEES);
-    setTrucks(INITIAL_TRUCKS);
-    setRuns(INITIAL_RUNS);
-    setIssues(INITIAL_ISSUES);
-    setServiceBookings(INITIAL_SERVICE_BOOKINGS);
-    setLoggedInUserId(null);
-    showToast('All data cleared.');
-  };
+  }
 
   if (!currentUser) {
     return (
       <>
-        <LoginScreen
-          employees={employees}
-          onLoginSuccess={handleLoginSuccess}
-          onSignUpAdmin={handleSignUpAdmin}
-        />
+        <LoginScreen hasAdmins={hasAdmins} onAuthenticated={handleAuthenticated} />
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 bg-[#0B1F3A] text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-blue-800/70 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
@@ -285,8 +284,8 @@ export default function App() {
         { id: 'roster', label: 'Roster & WhatsApp', icon: ClipboardList },
         {
           id: 'kiosk',
-          label: 'Yard Sign-In / Off',
-          icon: CreditCard,
+          label: 'Sign-In & Sign-Off',
+          icon: UserCheck,
           badge: pendingSignOffs > 0 ? `${pendingSignOffs}` : runs.length > 0 ? '✓' : null,
           badgeStyle:
             pendingSignOffs > 0
@@ -381,13 +380,13 @@ export default function App() {
           ))}
         </div>
 
-        {/* Storage Status + Admin Profile */}
+        {/* Storage Status + Admin Profile + Sign Out (No destructive Clear button) */}
         <div className="p-3.5 border-t border-white/10 space-y-2.5">
           <div
             className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[10.5px] font-semibold flex items-center gap-1.5 text-blue-200/80"
             title={dbError || undefined}
           >
-            {storageSource === 'cloudflare-d1' ? (
+            {storageSource === 'cloudflare-d1' && !dbError ? (
               <>
                 <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 Cloudflare D1 Synced
@@ -419,20 +418,12 @@ export default function App() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={clearAllData}
-              className="py-2 rounded-lg bg-white/5 hover:bg-white/10 text-blue-100/80 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Clear
-            </button>
-            <button
-              onClick={handleLogout}
-              className="py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-200 border border-red-400/25 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
-            >
-              <LogOut className="w-3.5 h-3.5" /> Sign Out
-            </button>
-          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-200 border border-red-400/25 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
         </div>
       </aside>
 
@@ -504,7 +495,17 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => refreshFromServer(dateIso, { quiet: false })}
+                disabled={syncing}
+                title="Sync latest changes from Cloudflare D1"
+                className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-blue-700 ${syncing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Sync</span>
+              </button>
+
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
                 <Calendar className="w-3.5 h-3.5 text-blue-700" />
                 <input
@@ -514,6 +515,7 @@ export default function App() {
                   className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
                 />
               </div>
+
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900">
                 <span className="w-2 h-2 rounded-full bg-blue-600" />
                 {currentUser.name}

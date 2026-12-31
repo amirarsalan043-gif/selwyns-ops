@@ -75,6 +75,7 @@ export default function StaffFleetTab({
       surname: cleanSur,
       name: fullName,
       username: cleanUser,
+      newPassword: cleanPw,
       password: cleanPw,
       phone: cleanPhone,
       role: empRole,
@@ -127,14 +128,21 @@ export default function StaffFleetTab({
   };
 
   const handleSavePassword = (id) => {
-    if (!newPwValue.trim()) return;
+    if (newPwValue.trim().length < 4) {
+      showToast('Password must be at least 4 characters.');
+      return;
+    }
     const target = employees.find((e) => e.id === id);
     setEmployees((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, password: newPwValue.trim() } : e))
+      prev.map((e) =>
+        e.id === id
+          ? { ...e, newPassword: newPwValue.trim(), password: newPwValue.trim() }
+          : e
+      )
     );
     setEditingPwId(null);
     setNewPwValue('');
-    showToast(`Password updated for ${target?.name}.`);
+    showToast(`Password hashed & updated for ${target?.name}.`);
   };
 
   const handleRemoveEmployee = (id) => {
@@ -404,7 +412,7 @@ export default function StaffFleetTab({
                             <button
                               onClick={() => {
                                 setEditingPwId(emp.id);
-                                setNewPwValue(emp.password);
+                                setNewPwValue('');
                               }}
                               className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 cursor-pointer"
                               title="Change Admin password"

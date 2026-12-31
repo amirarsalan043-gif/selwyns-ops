@@ -1,7 +1,7 @@
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
 }
 
@@ -13,7 +13,161 @@ function safeParse(str, fallback) {
   }
 }
 
-// Automatically ensures all 5 D1 tables + columns exist so D1 works immediately
+// ============================================================
+// CRYPTO HELPERS (Web Crypto API — PBKDF2 + HMAC-SHA256)
+// ============================================================
+const encoder = new TextEncoder();
+
+function toHex(buffer) {
+  return Array.from(new Uint8Array(buffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function fromHex(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$${toHex(salt)}$${toHex(derived)}`;
+}
+
+async function verifyPassword(password, stored) {
+  if (!stored) return { valid: false, needsUpgrade: false };
+  if (stored.startsWith('pbkdf2$')) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return { valid: false, needsUpgrade: false };
+    const [, saltHex, hashHex] = parts;
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const derived = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: fromHex(saltHex), iterations: 100000, hash: 'SHA-256' },
+      keyMaterial,
+      256
+    );
+    return { valid: timingSafeEqual(toHex(derived), hashHex), needsUpgrade: false };
+  }
+  // Legacy plaintext auto-migration so existing D1 admins are never locked out
+  return { valid: timingSafeEqual(password, stored), needsUpgrade: true };
+}
+
+async function signSessionToken(payloadObj, env) {
+  const secret = env.SESSION_SECRET || 'selwyns-ops-d1-31ead958-559f-4683-813d-c6e2e9039d9b';
+  const payloadB64 = btoa(JSON.stringify(payloadObj))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadB64));
+  return `${payloadB64}.${toHex(sig)}`;
+}
+
+async function verifySessionToken(token, env) {
+  if (!token || !token.includes('.')) return null;
+  const [payloadB64, sigHex] = token.split('.');
+  const secret = env.SESSION_SECRET || 'selwyns-ops-d1-31ead958-559f-4683-813d-c6e2e9039d9b';
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const expectedSig = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadB64));
+  if (!timingSafeEqual(toHex(expectedSig), sigHex)) return null;
+
+  try {
+    const padded = payloadB64.replace(/-/g, '+').replace(/_/g, '/');
+    const data = JSON.parse(atob(padded));
+    if (data.exp && Date.now() > data.exp) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function getCookie(request, name) {
+  const header = request.headers.get('Cookie') || '';
+  const match = header.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+function makeSessionCookie(token, request, clear = false) {
+  const isHttps = new URL(request.url).protocol === 'https:';
+  const parts = [
+    `selwyns_session=${clear ? '' : encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    clear ? 'Max-Age=0' : 'Max-Age=604800', // 7 days
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+async function getAuthenticatedAdmin(request, env) {
+  const token = getCookie(request, 'selwyns_session');
+  const session = await verifySessionToken(token, env);
+  if (!session?.userId) return null;
+
+  const row = await env.DB.prepare(
+    'SELECT id, first_name, surname, name, username, phone, role, active FROM employees WHERE id = ?'
+  )
+    .bind(session.userId)
+    .first();
+
+  if (!row || !row.active || row.role !== 'Admin') return null;
+  return {
+    id: row.id,
+    firstName: row.first_name || '',
+    surname: row.surname || '',
+    name: row.name,
+    username: row.username || '',
+    phone: row.phone || '',
+    role: row.role,
+  };
+}
+
+// ============================================================
+// DATABASE SCHEMA AUTO-MIGRATION
+// ============================================================
 async function ensureSchema(db) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS employees (
@@ -94,34 +248,178 @@ async function ensureSchema(db) {
     )`),
   ]);
 
-  // Safe migration if employees table was created earlier without first_name/surname
-  try {
-    await db.prepare("ALTER TABLE employees ADD COLUMN first_name TEXT NOT NULL DEFAULT ''").run();
-  } catch { /* column already exists */ }
-  try {
-    await db.prepare("ALTER TABLE employees ADD COLUMN surname TEXT NOT NULL DEFAULT ''").run();
-  } catch { /* column already exists */ }
-  try {
-    await db.prepare("ALTER TABLE daily_runs ADD COLUMN driver_sign_in TEXT DEFAULT ''").run();
-  } catch { /* column already exists */ }
-  try {
-    await db.prepare("ALTER TABLE daily_runs ADD COLUMN offsider_sign_in TEXT DEFAULT ''").run();
-  } catch { /* column already exists */ }
+  const migrations = [
+    "ALTER TABLE employees ADD COLUMN first_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE employees ADD COLUMN surname TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE daily_runs ADD COLUMN driver_sign_in TEXT DEFAULT ''",
+    "ALTER TABLE daily_runs ADD COLUMN offsider_sign_in TEXT DEFAULT ''",
+  ];
+  for (const sql of migrations) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      /* already exists */
+    }
+  }
 }
 
-async function handleGetWorkspace(request, env) {
-  if (!env.DB) {
-    return json({ error: 'Cloudflare D1 binding DB is not configured.' }, 503);
+// ============================================================
+// AUTH HANDLERS
+// ============================================================
+async function handleAuthMe(request, env) {
+  await ensureSchema(env.DB);
+  const adminCountRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employees WHERE role = 'Admin' AND active = 1"
+  ).first();
+  const user = await getAuthenticatedAdmin(request, env);
+  return json({
+    authenticated: Boolean(user),
+    user,
+    hasAdmins: (adminCountRow?.count ?? 0) > 0,
+  });
+}
+
+async function handleLogin(request, env) {
+  await ensureSchema(env.DB);
+  const { username = '', password = '' } = await request.json();
+  const cleanUser = username.trim().toLowerCase();
+
+  const row = await env.DB.prepare(
+    "SELECT * FROM employees WHERE role = 'Admin' AND active = 1 AND (LOWER(username) = ? OR LOWER(name) = ?) LIMIT 1"
+  )
+    .bind(cleanUser, cleanUser)
+    .first();
+
+  if (!row) {
+    return json({ error: 'Admin account not found. Check your username or Sign Up.' }, 401);
   }
 
+  const check = await verifyPassword(password, row.password);
+  if (!check.valid) {
+    return json({ error: 'Incorrect password.' }, 401);
+  }
+
+  // Upgrade legacy plaintext password to PBKDF2 hash transparently
+  if (check.needsUpgrade) {
+    const upgraded = await hashPassword(password);
+    await env.DB.prepare('UPDATE employees SET password = ? WHERE id = ?')
+      .bind(upgraded, row.id)
+      .run();
+  }
+
+  const token = await signSessionToken(
+    { userId: row.id, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 },
+    env
+  );
+
+  return json(
+    {
+      ok: true,
+      user: {
+        id: row.id,
+        firstName: row.first_name || '',
+        surname: row.surname || '',
+        name: row.name,
+        username: row.username || '',
+        phone: row.phone || '',
+        role: row.role,
+      },
+    },
+    200,
+    { 'Set-Cookie': makeSessionCookie(token, request) }
+  );
+}
+
+async function handleSignup(request, env) {
   await ensureSchema(env.DB);
+  const {
+    firstName = '',
+    surname = '',
+    phone = '',
+    username = '',
+    password = '',
+  } = await request.json();
+
+  const cleanFirst = firstName.trim();
+  const cleanSur = surname.trim();
+  const cleanUser = username.trim().toLowerCase();
+
+  if (!cleanFirst || !cleanUser || password.trim().length < 4) {
+    return json(
+      { error: 'Please enter your Name, Username, and a password (min 4 chars).' },
+      400
+    );
+  }
+
+  const exists = await env.DB.prepare(
+    'SELECT id FROM employees WHERE LOWER(username) = ? LIMIT 1'
+  )
+    .bind(cleanUser)
+    .first();
+
+  if (exists) {
+    return json(
+      { error: 'That username is already taken. Try another or switch to Sign In.' },
+      409
+    );
+  }
+
+  const id = `emp-${Date.now()}`;
+  const fullName = `${cleanFirst} ${cleanSur}`.trim().toUpperCase();
+  const hashed = await hashPassword(password.trim());
+  const defaultWeek = JSON.stringify({
+    Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false,
+  });
+
+  await env.DB.prepare(
+    `INSERT INTO employees
+      (id, first_name, surname, name, username, password, phone, role, active, today_availability, weekly_avail, avail_note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'Admin', 1, 'Available', ?, '')`
+  )
+    .bind(id, cleanFirst, cleanSur, fullName, cleanUser, hashed, phone.trim(), defaultWeek)
+    .run();
+
+  const token = await signSessionToken(
+    { userId: id, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 },
+    env
+  );
+
+  return json(
+    {
+      ok: true,
+      user: {
+        id,
+        firstName: cleanFirst,
+        surname: cleanSur,
+        name: fullName,
+        username: cleanUser,
+        phone: phone.trim(),
+        role: 'Admin',
+      },
+    },
+    201,
+    { 'Set-Cookie': makeSessionCookie(token, request) }
+  );
+}
+
+// ============================================================
+// PROTECTED WORKSPACE HANDLERS
+// ============================================================
+async function handleGetWorkspace(request, env) {
+  await ensureSchema(env.DB);
+  const admin = await getAuthenticatedAdmin(request, env);
+  if (!admin) {
+    return json({ error: 'Authentication required.' }, 401);
+  }
 
   const url = new URL(request.url);
   const dateIso =
     url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
 
   const [empRes, trkRes, runRes, issRes, srvRes] = await env.DB.batch([
-    env.DB.prepare('SELECT * FROM employees ORDER BY role ASC, name ASC'),
+    env.DB.prepare(
+      'SELECT id, first_name, surname, name, username, phone, role, active, today_availability, weekly_avail, avail_note, CASE WHEN password != "" THEN 1 ELSE 0 END AS has_password FROM employees ORDER BY role ASC, name ASC'
+    ),
     env.DB.prepare('SELECT * FROM trucks ORDER BY rego ASC'),
     env.DB.prepare('SELECT * FROM daily_runs WHERE run_date = ? ORDER BY rowid ASC').bind(dateIso),
     env.DB.prepare('SELECT * FROM daily_issues WHERE issue_date = ? ORDER BY rowid DESC').bind(dateIso),
@@ -138,7 +436,7 @@ async function handleGetWorkspace(request, env) {
       surname,
       name: r.name || `${firstName} ${surname}`.trim(),
       username: r.username || '',
-      password: r.password || '',
+      hasPassword: Boolean(r.has_password),
       phone: r.phone || '',
       role: r.role,
       active: Boolean(r.active),
@@ -175,7 +473,7 @@ async function handleGetWorkspace(request, env) {
     adhoc: Boolean(r.adhoc),
     signIn: r.sign_in || '',
     driverSignIn: r.driver_sign_in || r.sign_in || '',
-    offsiderSignIn: r.offsider_sign_in || r.sign_in || '',
+    offsiderSignIn: r.offsider_sign_in || '',
     signInSource: r.sign_in_source || '',
     depart: r.depart || '',
     endTrip: r.end_trip || '',
@@ -216,16 +514,17 @@ async function handleGetWorkspace(request, env) {
 
   return json({
     dateIso,
+    syncedAt: new Date().toISOString(),
     data: { employees, trucks, runs, issues, serviceBookings },
   });
 }
 
 async function handlePutWorkspace(request, env) {
-  if (!env.DB) {
-    return json({ error: 'Cloudflare D1 binding DB is not configured.' }, 503);
-  }
-
   await ensureSchema(env.DB);
+  const admin = await getAuthenticatedAdmin(request, env);
+  if (!admin) {
+    return json({ error: 'Authentication required.' }, 401);
+  }
 
   const body = await request.json();
   const {
@@ -239,6 +538,12 @@ async function handlePutWorkspace(request, env) {
 
   const targetDate = dateIso || new Date().toISOString().slice(0, 10);
 
+  // Preserve existing hashed passwords in D1 unless a newPassword was explicitly supplied
+  const existingPwRes = await env.DB.prepare('SELECT id, password FROM employees').all();
+  const existingPwMap = Object.fromEntries(
+    (existingPwRes.results || []).map((r) => [r.id, r.password || ''])
+  );
+
   const stmts = [
     env.DB.prepare('DELETE FROM employees'),
     env.DB.prepare('DELETE FROM trucks'),
@@ -250,6 +555,18 @@ async function handlePutWorkspace(request, env) {
   for (const e of employees) {
     const fullName =
       e.name || `${e.firstName || ''} ${e.surname || ''}`.trim().toUpperCase();
+
+    let pwToStore = existingPwMap[e.id] || '';
+    if (e.role !== 'Admin') {
+      pwToStore = '';
+    } else if (e.newPassword && e.newPassword.trim()) {
+      pwToStore = await hashPassword(e.newPassword.trim());
+    } else if (!pwToStore && e.password && e.password.trim()) {
+      pwToStore = e.password.startsWith('pbkdf2$')
+        ? e.password
+        : await hashPassword(e.password.trim());
+    }
+
     stmts.push(
       env.DB.prepare(
         `INSERT INTO employees
@@ -260,8 +577,8 @@ async function handlePutWorkspace(request, env) {
         e.firstName || '',
         e.surname || '',
         fullName,
-        e.username || '',
-        e.password || '',
+        e.role === 'Admin' ? e.username || '' : '',
+        pwToStore,
         e.phone || '',
         e.role,
         e.active ? 1 : 0,
@@ -373,43 +690,47 @@ async function handlePutWorkspace(request, env) {
   }
 
   await env.DB.batch(stmts);
-  return json({ ok: true, dateIso: targetDate, savedEmployees: employees.length, savedTrucks: trucks.length });
+  return json({ ok: true, dateIso: targetDate, syncedAt: new Date().toISOString() });
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (url.pathname === '/api/health') {
+    if (url.pathname.startsWith('/api/')) {
       if (!env.DB) {
-        return json({ ok: false, error: 'DB binding missing' }, 503);
+        return json({ error: 'Cloudflare D1 binding DB is not configured.' }, 503);
       }
-      try {
-        await ensureSchema(env.DB);
-        const emp = await env.DB.prepare('SELECT COUNT(*) AS count FROM employees').first();
-        const trk = await env.DB.prepare('SELECT COUNT(*) AS count FROM trucks').first();
-        return json({
-          ok: true,
-          database: 'selwyns-db',
-          employees: emp?.count ?? 0,
-          trucks: trk?.count ?? 0,
-        });
-      } catch (err) {
-        return json({ ok: false, error: err?.message || 'D1 error' }, 500);
-      }
-    }
 
-    if (url.pathname === '/api/workspace') {
       try {
-        if (request.method === 'GET') {
-          return await handleGetWorkspace(request, env);
+        if (url.pathname === '/api/health' && request.method === 'GET') {
+          await ensureSchema(env.DB);
+          return json({ ok: true, database: 'selwyns-db', auth: 'enabled' });
         }
-        if (request.method === 'PUT') {
-          return await handlePutWorkspace(request, env);
+        if (url.pathname === '/api/auth/me' && request.method === 'GET') {
+          return await handleAuthMe(request, env);
         }
-        return json({ error: 'Method not allowed' }, 405);
+        if (url.pathname === '/api/auth/login' && request.method === 'POST') {
+          return await handleLogin(request, env);
+        }
+        if (url.pathname === '/api/auth/signup' && request.method === 'POST') {
+          return await handleSignup(request, env);
+        }
+        if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
+          return json(
+            { ok: true },
+            200,
+            { 'Set-Cookie': makeSessionCookie('', request, true) }
+          );
+        }
+        if (url.pathname === '/api/workspace') {
+          if (request.method === 'GET') return await handleGetWorkspace(request, env);
+          if (request.method === 'PUT') return await handlePutWorkspace(request, env);
+          return json({ error: 'Method not allowed' }, 405);
+        }
+        return json({ error: 'Not found' }, 404);
       } catch (err) {
-        return json({ error: err?.message || 'Database error' }, 500);
+        return json({ error: err?.message || 'Server error' }, 500);
       }
     }
 
