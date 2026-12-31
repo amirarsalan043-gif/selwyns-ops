@@ -18,6 +18,7 @@ import {
   isWorkableAvailability,
   formatWhatsAppMention,
 } from '../data/initialData';
+import SearchableSelect from './SearchableSelect';
 
 export default function RosterTab({
   dateLabel,
@@ -96,6 +97,8 @@ export default function RosterTab({
         stops: 0,
         adhoc: false,
         signIn: '',
+        driverSignIn: '',
+        offsiderSignIn: '',
         signInSource: '',
         depart: '',
         roadEnd: '',
@@ -334,21 +337,18 @@ export default function RosterTab({
                           </select>
                         </div>
 
-                        <div className="inline-flex items-center gap-1.5 bg-[#0D254F] text-white rounded-lg px-2.5 py-1">
-                          <Truck className="w-3.5 h-3.5 text-sky-300" />
-                          <select
-                            value={r.truckId}
-                            onChange={(e) => updateRun(r.id, 'truckId', e.target.value)}
-                            className="bg-transparent text-xs font-extrabold text-white outline-none cursor-pointer"
-                          >
-                            <option value="" className="text-slate-900">Select Truck</option>
-                            {truckOpts.map((t) => (
-                              <option key={t.id} value={t.id} className="text-slate-900">
-                                {t.rego} · {t.type}{t.status !== 'Available' ? ` (${t.status})` : ''}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        <SearchableSelect
+                          dark
+                          value={r.truckId}
+                          onChange={(val) => updateRun(r.id, 'truckId', val)}
+                          placeholder="Select Truck"
+                          searchPlaceholder="Search rego..."
+                          options={truckOpts.map((t) => ({
+                            value: t.id,
+                            label: `${t.rego} · ${t.type}`,
+                            sublabel: t.status !== 'Available' ? t.status : undefined,
+                          }))}
+                        />
                       </div>
 
                       <div className="flex items-center gap-2.5">
@@ -376,18 +376,17 @@ export default function RosterTab({
                         <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
                           Driver
                         </label>
-                        <select
+                        <SearchableSelect
                           value={r.driverId}
-                          onChange={(e) => updateRun(r.id, 'driverId', e.target.value)}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white font-bold text-slate-900 outline-none focus:border-blue-600"
-                        >
-                          <option value="">-- Choose Driver --</option>
-                          {driverOpts.map((e) => (
-                            <option key={e.id} value={e.id}>
-                              {e.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => updateRun(r.id, 'driverId', val)}
+                          placeholder="Search driver..."
+                          searchPlaceholder="Type driver name..."
+                          options={driverOpts.map((e) => ({
+                            value: e.id,
+                            label: e.name,
+                            sublabel: e.role,
+                          }))}
+                        />
                         <input
                           type="text"
                           value={r.loginOverride}
@@ -403,18 +402,17 @@ export default function RosterTab({
                         <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
                           Offsider
                         </label>
-                        <select
+                        <SearchableSelect
                           value={r.offsiderId}
-                          onChange={(e) => updateRun(r.id, 'offsiderId', e.target.value)}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white font-bold text-slate-900 outline-none focus:border-blue-600"
-                        >
-                          <option value="">-- Choose Offsider --</option>
-                          {offsiderOpts.map((e) => (
-                            <option key={e.id} value={e.id}>
-                              {e.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => updateRun(r.id, 'offsiderId', val)}
+                          placeholder="Search offsider..."
+                          searchPlaceholder="Type offsider name..."
+                          options={offsiderOpts.map((e) => ({
+                            value: e.id,
+                            label: e.name,
+                            sublabel: e.role,
+                          }))}
+                        />
                       </div>
 
                       <div className="md:col-span-4 space-y-1.5">

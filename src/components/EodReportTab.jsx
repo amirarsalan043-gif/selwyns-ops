@@ -58,7 +58,10 @@ export default function EodReportTab({
       prev.map((r) => {
         if (r.id !== runId) return r;
         const patch = { [field]: value, lastEditedBy: currentUser.name };
-        if (field === 'signIn') patch.signInSource = `EDITED:${currentUser.name}`;
+        if (field === 'signIn' || field === 'driverSignIn' || field === 'offsiderSignIn') {
+          patch.signInSource = `EDITED:${currentUser.name}`;
+          if (field === 'driverSignIn') patch.signIn = value;
+        }
         if (field === 'endTrip') {
           patch.endTripSource = `EDITED:${currentUser.name}`;
           patch.signedOff = Boolean(value);
@@ -127,7 +130,7 @@ export default function EodReportTab({
     }
   };
 
-  const exportPayrollCsv = () => {
+  const exportPayrollCsv = async (chooseFolder = false) => {
     const rows = [
       ['Date', 'Role', 'Employee', 'FarEye Login', 'Truck', 'Wave', 'Sign In', 'Sign Off', 'Hours'],
     ];
@@ -135,28 +138,52 @@ export default function EodReportTab({
       const rego = truckById[r.truckId]?.rego || '';
       const drv = empById[r.driverId];
       const off = empById[r.offsiderId];
-      const hrs = calcDurationHours(r.signIn, r.endTrip);
+      const drvStart = r.driverSignIn || r.signIn || '';
+      const offStart = r.offsiderSignIn || r.signIn || '';
       if (drv) {
         rows.push([
-          dateLabel, 'Driver', drv.name, r.loginOverride || drv.farEyeLogin || drv.name,
-          rego, r.wave, r.signIn, r.endTrip || 'PENDING', hrs,
+          dateLabel, 'Driver', drv.name, r.loginOverride || drv.name,
+          rego, r.wave, drvStart, r.endTrip || 'PENDING', calcDurationHours(drvStart, r.endTrip),
         ]);
       }
       if (off) {
         rows.push([
-          dateLabel, 'Offsider', off.name, '', rego, r.wave, r.signIn, r.endTrip || 'PENDING', hrs,
+          dateLabel, 'Offsider', off.name, '', rego, r.wave, offStart, r.endTrip || 'PENDING', calcDurationHours(offStart, r.endTrip),
         ]);
       }
     });
     const csv = rows
       .map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
       .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const fileName = `Selwyns-Payroll-${dateIso}.csv`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+
+    if (chooseFolder && typeof window.showSaveFilePicker === 'function') {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [
+            {
+              description: 'CSV Spreadsheet',
+              accept: { 'text/csv': ['.csv'] },
+            },
+          ],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        showToast(`Saved ${fileName} to your selected folder.`);
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `Selwyns-Payroll-${dateIso}.csv`;
+    a.download = fileName;
     a.click();
-    showToast('Payroll CSV downloaded to local folder.');
+    showToast(`Downloaded ${fileName} to your local Downloads folder.`);
   };
 
   const supportsFolderPicker =
@@ -187,10 +214,11 @@ export default function EodReportTab({
             {editMode ? 'Done Editing' : 'Edit EOD Live'}
           </button>
           <button
-            onClick={exportPayrollCsv}
+            onClick={() => exportPayrollCsv(supportsFolderPicker)}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> Payroll CSV
+            <Download className="w-3.5 h-3.5" />
+            {supportsFolderPicker ? 'Save Payroll CSV to Folder...' : 'Payroll CSV'}
           </button>
           {supportsFolderPicker && (
             <button
@@ -493,22 +521,37 @@ export default function EodReportTab({
 
                       <td className="p-2 border border-slate-200 text-center tabular-nums">
                         {editMode ? (
-                          <input
-                            type="time"
-                            value={r.signIn}
-                            onChange={(e) => editRunField(r.id, 'signIn', e.target.value)}
-                            className="border rounded px-1 py-0.5 text-xs font-bold"
-                          />
+                          <div className="space-y-1">
+                            <input
+                              type="time"
+                              value={r.driverSignIn || r.signIn || ''}
+                              onChange={(e) => editRunField(r.id, 'driverSignIn', e.target.value)}
+                              title="Driver Sign-In"
+                              className="border rounded px-1 py-0.5 text-xs font-bold block mx-auto"
+                            />
+                            <input
+                              type="time"
+                              value={r.offsiderSignIn || ''}
+                              onChange={(e) => editRunField(r.id, 'offsiderSignIn', e.target.value)}
+                              title="Offsider Sign-In"
+                              className="border rounded px-1 py-0.5 text-xs block mx-auto"
+                            />
+                          </div>
                         ) : (
-                          <div>
-                            <div className="font-bold">{formatTime12(r.signIn)}</div>
-                            {r.signInSource === 'AUTO' && (
-                              <span className="text-[9.5px] text-emerald-700 font-bold inline-flex items-center gap-0.5">
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-900">
+                              {formatTime12(r.driverSignIn || r.signIn)}
+                            </div>
+                            <div className="text-slate-600 font-semibold">
+                              {formatTime12(r.offsiderSignIn)}
+                            </div>
+                            {r.signInSource === 'AUTO' && (r.driverSignIn || r.offsiderSignIn) && (
+                              <span className="text-[9px] text-emerald-700 font-bold inline-flex items-center gap-0.5">
                                 <Zap className="w-2.5 h-2.5" /> Auto
                               </span>
                             )}
                             {r.signInSource?.startsWith('EDITED:') && (
-                              <span className="text-[9.5px] text-blue-700 font-bold block">
+                              <span className="text-[9px] text-blue-700 font-bold block">
                                 ✏️ {r.signInSource.replace('EDITED:', '')}
                               </span>
                             )}
@@ -561,7 +604,10 @@ export default function EodReportTab({
                       </td>
 
                       <td className="p-2 border border-slate-200 text-center font-bold tabular-nums">
-                        {calcDurationHours(r.signIn, r.endTrip)}
+                        <div>{calcDurationHours(r.driverSignIn || r.signIn, r.endTrip)}</div>
+                        <div className="text-slate-500 font-semibold">
+                          {calcDurationHours(r.offsiderSignIn, r.endTrip)}
+                        </div>
                       </td>
 
                       <td

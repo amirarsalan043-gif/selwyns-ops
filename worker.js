@@ -54,6 +54,8 @@ async function ensureSchema(db) {
       stops INTEGER NOT NULL DEFAULT 0,
       adhoc INTEGER NOT NULL DEFAULT 0,
       sign_in TEXT DEFAULT '',
+      driver_sign_in TEXT DEFAULT '',
+      offsider_sign_in TEXT DEFAULT '',
       sign_in_source TEXT DEFAULT '',
       depart TEXT DEFAULT '',
       end_trip TEXT DEFAULT '',
@@ -98,6 +100,12 @@ async function ensureSchema(db) {
   } catch { /* column already exists */ }
   try {
     await db.prepare("ALTER TABLE employees ADD COLUMN surname TEXT NOT NULL DEFAULT ''").run();
+  } catch { /* column already exists */ }
+  try {
+    await db.prepare("ALTER TABLE daily_runs ADD COLUMN driver_sign_in TEXT DEFAULT ''").run();
+  } catch { /* column already exists */ }
+  try {
+    await db.prepare("ALTER TABLE daily_runs ADD COLUMN offsider_sign_in TEXT DEFAULT ''").run();
   } catch { /* column already exists */ }
 }
 
@@ -166,6 +174,8 @@ async function handleGetWorkspace(request, env) {
     stops: Number(r.stops) || 0,
     adhoc: Boolean(r.adhoc),
     signIn: r.sign_in || '',
+    driverSignIn: r.driver_sign_in || r.sign_in || '',
+    offsiderSignIn: r.offsider_sign_in || r.sign_in || '',
     signInSource: r.sign_in_source || '',
     depart: r.depart || '',
     endTrip: r.end_trip || '',
@@ -287,9 +297,9 @@ async function handlePutWorkspace(request, env) {
       env.DB.prepare(
         `INSERT INTO daily_runs
           (id, run_date, wave, truck_id, driver_id, offsider_id, login_override, area, vol_pct, stops, adhoc,
-           sign_in, sign_in_source, depart, end_trip, end_trip_source, returns_json, redel_status, redel_text,
+           sign_in, driver_sign_in, offsider_sign_in, sign_in_source, depart, end_trip, end_trip_source, returns_json, redel_status, redel_text,
            gear_check, damage, signed_off, last_edited_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         r.id,
         targetDate,
@@ -302,7 +312,9 @@ async function handlePutWorkspace(request, env) {
         Number(r.volPct) || 0,
         Number(r.stops) || 0,
         r.adhoc ? 1 : 0,
-        r.signIn || '',
+        r.driverSignIn || r.signIn || '',
+        r.driverSignIn || '',
+        r.offsiderSignIn || '',
         r.signInSource || '',
         r.depart || '',
         r.endTrip || '',

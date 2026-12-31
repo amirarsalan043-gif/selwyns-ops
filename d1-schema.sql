@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS daily_runs (
   stops INTEGER NOT NULL DEFAULT 0,
   adhoc INTEGER NOT NULL DEFAULT 0,
   sign_in TEXT DEFAULT '',
+  driver_sign_in TEXT DEFAULT '',
+  offsider_sign_in TEXT DEFAULT '',
   sign_in_source TEXT DEFAULT '',
   depart TEXT DEFAULT '',
   end_trip TEXT DEFAULT '',
