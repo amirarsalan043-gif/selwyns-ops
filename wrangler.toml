@@ -1,8 +1,13 @@
 name = "selwyns-ops"
+main = "worker.js"
 compatibility_date = "2025-01-01"
-pages_build_output_dir = "dist"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "selwyns-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "31ead958-559f-4683-813d-c6e2e9039d9b"

@@ -2,22 +2,20 @@ import { domToPng } from 'modern-screenshot';
 import { jsPDF } from 'jspdf';
 
 /**
- * Captures ONLY the exact on-screen Selwyns EOD Report card element
- * pixel-for-pixel (preserving exact dark blue #0D254F header, rounded border,
- * green/red status cells, Standby, Eco Team & Legend) and exports a crisp 1-page landscape PDF.
+ * Captures ONLY the exact Selwyns EOD Report card element pixel-for-pixel
+ * (exact dark blue #0D254F header, rounded border, green/red cells, Standby,
+ * Eco Team & Legend) and downloads directly to the user's local folder.
  */
-export async function generateExactCardPdf(cardElement, dateIso) {
+export async function downloadExactEodPdf(cardElement, dateIso, { chooseFolder = false } = {}) {
   if (!cardElement) {
     throw new Error('EOD sheet element not found');
   }
 
-  // Capture at 2x retina scale using browser-native rendering (supports Tailwind v4 colors cleanly)
   const pngDataUrl = await domToPng(cardElement, {
     scale: 2,
     backgroundColor: '#ffffff',
   });
 
-  // Measure image natural aspect ratio
   const img = new Image();
   await new Promise((resolve, reject) => {
     img.onload = resolve;
@@ -48,8 +46,30 @@ export async function generateExactCardPdf(cardElement, dateIso) {
   const safeDate = dateIso || new Date().toISOString().slice(0, 10);
   const fileName = `Selwyns-EOD-Report-${safeDate}.pdf`;
 
-  doc.save(fileName);
-  const dataUrl = doc.output('datauristring');
+  // Optional native "Save to Local Folder..." picker in Chrome/Edge
+  if (chooseFolder && typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [
+          {
+            description: 'PDF Document',
+            accept: { 'application/pdf': ['.pdf'] },
+          },
+        ],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(doc.output('blob'));
+      await writable.close();
+      return { fileName, savedViaPicker: true };
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { fileName, cancelled: true };
+      }
+      // Fall back to standard download if picker isn't permitted
+    }
+  }
 
-  return { fileName, dataUrl };
+  doc.save(fileName);
+  return { fileName, savedViaPicker: false };
 }

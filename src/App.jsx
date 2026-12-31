@@ -51,8 +51,8 @@ const PAGE_META = {
     subtitle: 'Capture start/end times, multiple returns, fuel/tool bag/drill & damage checks.',
   },
   eod: {
-    title: 'End of Day Report & PDF Archive',
-    subtitle: 'Live-synced EOD sheet, Admin issue tracking, Payroll CSV & saved PDF archive.',
+    title: 'End of Day Report & Issues',
+    subtitle: 'Live-synced EOD sheet, Admin issue tracking, and direct local PDF & Payroll CSV download.',
   },
   availability: {
     title: 'Employee Availability',
@@ -75,7 +75,6 @@ export default function App() {
   const [runs, setRuns] = useState(INITIAL_RUNS);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
-  const [savedPdfs, setSavedPdfs] = useState([]);
 
   const [hydrated, setHydrated] = useState(false);
   const [storageSource, setStorageSource] = useState('local');
@@ -87,27 +86,29 @@ export default function App() {
 
   const saveTimerRef = useRef(null);
 
-  // Load persisted data (Cloudflare D1 or LocalStorage) once on startup
+  // Load persisted data (Cloudflare D1 or LocalStorage) when app loads or date changes
   useEffect(() => {
     let mounted = true;
-    loadWorkspace().then(({ source, data, pdfs }) => {
+    setHydrated(false);
+    loadWorkspace(dateIso).then(({ source, data }) => {
       if (!mounted) return;
       if (data) {
-        if (data.dateIso) setDateIso(data.dateIso);
         if (Array.isArray(data.employees)) setEmployees(data.employees);
         if (Array.isArray(data.trucks)) setTrucks(data.trucks);
         if (Array.isArray(data.runs)) setRuns(data.runs);
         if (Array.isArray(data.issues)) setIssues(data.issues);
         if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
+      } else {
+        setRuns([]);
+        setIssues([]);
       }
-      if (Array.isArray(pdfs)) setSavedPdfs(pdfs);
       setStorageSource(source);
       setHydrated(true);
     });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [dateIso]);
 
   // Auto-save whenever state changes (after initial hydration)
   useEffect(() => {
@@ -220,7 +221,7 @@ export default function App() {
 
   const clearAllData = () => {
     const ok = window.confirm(
-      'Reset ALL employees, trucks, runs, service logs, and archived PDFs back to empty?'
+      'Reset ALL employees, trucks, runs, and service logs back to empty?'
     );
     if (!ok) return;
     clearLocalCache();
@@ -230,7 +231,6 @@ export default function App() {
     setRuns(INITIAL_RUNS);
     setIssues(INITIAL_ISSUES);
     setServiceBookings(INITIAL_SERVICE_BOOKINGS);
-    setSavedPdfs([]);
     setLoggedInUserId(null);
     showToast('All data cleared.');
   };
@@ -275,9 +275,9 @@ export default function App() {
         },
         {
           id: 'eod',
-          label: 'EOD Report & PDFs',
+          label: 'EOD Report & Issues',
           icon: FileSpreadsheet,
-          badge: openIssuesCount > 0 ? `${openIssuesCount}` : savedPdfs.length > 0 ? `${savedPdfs.length} pdf` : null,
+          badge: openIssuesCount > 0 ? `${openIssuesCount}` : null,
           badgeStyle: 'bg-sky-400/20 text-sky-200 border border-sky-400/30',
         },
       ],
@@ -532,8 +532,6 @@ export default function App() {
               toggleIssueStatus={toggleIssueStatus}
               ecoTeam={ecoTeam}
               standby={standby}
-              savedPdfs={savedPdfs}
-              setSavedPdfs={setSavedPdfs}
               currentUser={currentUser}
               showToast={showToast}
             />

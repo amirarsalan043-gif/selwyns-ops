@@ -1,51 +1,60 @@
-const LOCAL_STATE_KEY = 'selwyns_d1_workspace_v2';
-const LOCAL_PDFS_KEY = 'selwyns_d1_pdfs_v2';
+const LOCAL_SHARED_KEY = 'selwyns_d1_shared_v3';
+const LOCAL_DAY_PREFIX = 'selwyns_d1_day_v3_';
 
-export async function loadWorkspace() {
+export async function loadWorkspace(dateIso) {
   // 1. Try Cloudflare D1 Pages Function API
   try {
-    const res = await fetch('/api/workspace', { cache: 'no-store' });
+    const res = await fetch(`/api/workspace?date=${encodeURIComponent(dateIso)}`, {
+      cache: 'no-store',
+    });
     if (res.ok) {
       const json = await res.json();
-      let pdfs = [];
-      try {
-        const pdfRes = await fetch('/api/pdfs', { cache: 'no-store' });
-        if (pdfRes.ok) {
-          const pdfJson = await pdfRes.json();
-          pdfs = pdfJson.pdfs || [];
-        }
-      } catch {
-        // ignore
-      }
-      return { source: 'cloudflare-d1', data: json.data, pdfs };
+      return { source: 'cloudflare-d1', data: json.data };
     }
   } catch {
-    // Running locally without Cloudflare Pages Functions — fall back cleanly
+    // Running locally without Cloudflare Pages Functions
   }
 
-  // 2. Fallback to localStorage
+  // 2. Fallback to localStorage (shared staff/trucks/service + per-date runs/issues)
   try {
-    const raw = localStorage.getItem(LOCAL_STATE_KEY);
-    const rawPdfs = localStorage.getItem(LOCAL_PDFS_KEY);
+    const sharedRaw = localStorage.getItem(LOCAL_SHARED_KEY);
+    const dayRaw = localStorage.getItem(`${LOCAL_DAY_PREFIX}${dateIso}`);
+    const shared = sharedRaw ? JSON.parse(sharedRaw) : null;
+    const day = dayRaw ? JSON.parse(dayRaw) : null;
+    if (!shared && !day) return { source: 'local', data: null };
     return {
       source: 'local',
-      data: raw ? JSON.parse(raw) : null,
-      pdfs: rawPdfs ? JSON.parse(rawPdfs) : [],
+      data: {
+        employees: shared?.employees || [],
+        trucks: shared?.trucks || [],
+        serviceBookings: shared?.serviceBookings || [],
+        runs: day?.runs || [],
+        issues: day?.issues || [],
+      },
     };
   } catch {
-    return { source: 'local', data: null, pdfs: [] };
+    return { source: 'local', data: null };
   }
 }
 
 export async function saveWorkspace(payload) {
-  // Keep fast local copy
+  const { dateIso, employees, trucks, serviceBookings, runs, issues } = payload;
+
+  // Keep fast local mirror
   try {
-    localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(payload));
+    localStorage.setItem(
+      LOCAL_SHARED_KEY,
+      JSON.stringify({ employees, trucks, serviceBookings })
+    );
+    localStorage.setItem(
+      `${LOCAL_DAY_PREFIX}${dateIso}`,
+      JSON.stringify({ runs, issues })
+    );
   } catch {
-    // ignore local quota
+    // ignore storage limits
   }
 
-  // Persist to Cloudflare D1 when hosted on Cloudflare Pages
+  // Sync atomically to Cloudflare D1 relational tables
   try {
     const res = await fetch('/api/workspace', {
       method: 'PUT',
@@ -59,64 +68,9 @@ export async function saveWorkspace(payload) {
   return 'local';
 }
 
-export async function saveArchivedPdf(entry) {
-  // Try Cloudflare D1 first
-  try {
-    const res = await fetch('/api/pdfs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry),
-    });
-    if (res.ok) {
-      return { savedToCloud: true };
-    }
-  } catch {
-    // local fallback
-  }
-
-  try {
-    const raw = localStorage.getItem(LOCAL_PDFS_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    const next = [entry, ...list.filter((p) => p.fileName !== entry.fileName)].slice(0, 12);
-    localStorage.setItem(LOCAL_PDFS_KEY, JSON.stringify(next));
-  } catch {
-    // ignore local quota
-  }
-  return { savedToCloud: false };
-}
-
-export async function fetchArchivedPdfDataUrl(entry) {
-  if (entry.dataUrl) return entry.dataUrl;
-  try {
-    const res = await fetch(`/api/pdfs/${encodeURIComponent(entry.id)}`);
-    if (res.ok) {
-      const json = await res.json();
-      return json.dataUrl || null;
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-export async function deleteArchivedPdfRecord(id) {
-  try {
-    await fetch(`/api/pdfs/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch {
-    // ignore
-  }
-  try {
-    const raw = localStorage.getItem(LOCAL_PDFS_KEY);
-    if (raw) {
-      const next = JSON.parse(raw).filter((p) => p.id !== id);
-      localStorage.setItem(LOCAL_PDFS_KEY, JSON.stringify(next));
-    }
-  } catch {
-    // ignore
-  }
-}
-
 export function clearLocalCache() {
-  localStorage.removeItem(LOCAL_STATE_KEY);
-  localStorage.removeItem(LOCAL_PDFS_KEY);
+  localStorage.removeItem(LOCAL_SHARED_KEY);
+  Object.keys(localStorage)
+    .filter((k) => k.startsWith(LOCAL_DAY_PREFIX))
+    .forEach((k) => localStorage.removeItem(k));
 }

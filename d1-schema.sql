@@ -1,23 +1,85 @@
--- Selwyns Transport — Cloudflare D1 (SQLite) Free Database Schema
--- Run via: npx wrangler d1 execute selwyns-db --remote --file=./d1-schema.sql
+-- Selwyns Transport — Cloudflare D1 Relational Schema
+-- Database ID: 31ead958-559f-4683-813d-c6e2e9039d9b
+-- No PDF or Payroll CSV tables (PDF & CSV download directly to local folders)
 
-CREATE TABLE IF NOT EXISTS workspace_state (
+CREATE TABLE IF NOT EXISTS employees (
   id TEXT PRIMARY KEY,
-  payload TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  name TEXT NOT NULL,
+  username TEXT DEFAULT '',
+  password TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  role TEXT NOT NULL,
+  far_eye_login TEXT DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  today_availability TEXT NOT NULL DEFAULT 'Available',
+  weekly_avail TEXT NOT NULL DEFAULT '{}',
+  avail_note TEXT DEFAULT ''
 );
 
-CREATE TABLE IF NOT EXISTS eod_pdfs (
+CREATE TABLE IF NOT EXISTS trucks (
   id TEXT PRIMARY KEY,
-  file_name TEXT NOT NULL,
-  date_iso TEXT NOT NULL,
-  date_label TEXT NOT NULL,
-  saved_by TEXT NOT NULL,
-  saved_at TEXT NOT NULL,
-  run_count INTEGER NOT NULL DEFAULT 0,
-  total_stops INTEGER NOT NULL DEFAULT 0,
-  return_rows INTEGER NOT NULL DEFAULT 0,
-  pdf_data_url TEXT NOT NULL
+  rego TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL DEFAULT '10T',
+  status TEXT NOT NULL DEFAULT 'Available',
+  odometer_km INTEGER NOT NULL DEFAULT 0,
+  next_service_km INTEGER NOT NULL DEFAULT 10000,
+  next_service_date TEXT DEFAULT '',
+  rego_expiry TEXT DEFAULT '',
+  coi_expiry TEXT DEFAULT ''
 );
 
-CREATE INDEX IF NOT EXISTS idx_eod_pdfs_date ON eod_pdfs(date_iso DESC, saved_at DESC);
+CREATE TABLE IF NOT EXISTS daily_runs (
+  id TEXT PRIMARY KEY,
+  run_date TEXT NOT NULL,
+  wave TEXT NOT NULL DEFAULT '6:00AM',
+  truck_id TEXT DEFAULT '',
+  driver_id TEXT DEFAULT '',
+  offsider_id TEXT DEFAULT '',
+  login_override TEXT DEFAULT '',
+  area TEXT DEFAULT '',
+  vol_pct INTEGER NOT NULL DEFAULT 0,
+  stops INTEGER NOT NULL DEFAULT 0,
+  adhoc INTEGER NOT NULL DEFAULT 0,
+  sign_in TEXT DEFAULT '',
+  sign_in_source TEXT DEFAULT '',
+  depart TEXT DEFAULT '',
+  end_trip TEXT DEFAULT '',
+  end_trip_source TEXT DEFAULT '',
+  returns_json TEXT NOT NULL DEFAULT '[]',
+  redel_status TEXT NOT NULL DEFAULT 'CLEAN',
+  redel_text TEXT NOT NULL DEFAULT 'CLEAN SHEET',
+  gear_check TEXT NOT NULL DEFAULT 'ON BOARD',
+  damage TEXT NOT NULL DEFAULT 'N',
+  signed_off INTEGER NOT NULL DEFAULT 0,
+  last_edited_by TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS daily_issues (
+  id TEXT PRIMARY KEY,
+  issue_date TEXT NOT NULL,
+  truck_rego TEXT DEFAULT '',
+  category TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  handled_by TEXT NOT NULL,
+  handler_role TEXT NOT NULL DEFAULT 'Admin',
+  timestamp TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Open',
+  notes TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS service_bookings (
+  id TEXT PRIMARY KEY,
+  truck_id TEXT DEFAULT '',
+  truck_rego TEXT NOT NULL,
+  date TEXT NOT NULL,
+  mechanic TEXT NOT NULL,
+  job_type TEXT NOT NULL,
+  est_cost_aud REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Scheduled',
+  booked_by TEXT NOT NULL,
+  notes TEXT DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date);
+CREATE INDEX IF NOT EXISTS idx_daily_issues_date ON daily_issues(issue_date);
+CREATE INDEX IF NOT EXISTS idx_service_bookings_date ON service_bookings(date DESC);

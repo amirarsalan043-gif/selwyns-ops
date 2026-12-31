@@ -8,17 +8,10 @@ import {
   UserCheck,
   Zap,
   FileDown,
-  FileText,
-  Trash2,
-  Cloud,
+  FolderDown,
 } from 'lucide-react';
 import { formatTime12, calcDurationHours, formatReturnsList } from '../data/initialData';
-import { generateExactCardPdf } from '../lib/eodPdf';
-import {
-  saveArchivedPdf,
-  fetchArchivedPdfDataUrl,
-  deleteArchivedPdfRecord,
-} from '../lib/db';
+import { downloadExactEodPdf } from '../lib/eodPdf';
 import ReturnsBuilder from './ReturnsBuilder';
 
 export default function EodReportTab({
@@ -33,18 +26,16 @@ export default function EodReportTab({
   toggleIssueStatus,
   ecoTeam,
   standby,
-  savedPdfs,
-  setSavedPdfs,
   currentUser,
   showToast,
 }) {
   const [editMode, setEditMode] = useState(false);
   const [showNewIssue, setShowNewIssue] = useState(false);
-  const [issueTruck, setIssueTruck] = useState(trucks[0]?.rego || '');
+  const [issueTruck, setIssueTruck] = useState(trucks[0]?.rego || 'GENERAL');
   const [issueCategory, setIssueCategory] = useState('Redel / Return');
   const [issueSummary, setIssueSummary] = useState('');
   const [issueNotes, setIssueNotes] = useState('');
-  const [savingPdf, setSavingPdf] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const eodCardRef = useRef(null);
 
   const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
@@ -97,7 +88,7 @@ export default function EodReportTab({
     e.preventDefault();
     if (!issueSummary.trim()) return;
     addIssue({
-      truckRego: issueTruck || trucks[0]?.rego || 'GENERAL',
+      truckRego: issueTruck || 'GENERAL',
       category: issueCategory,
       summary: issueSummary.trim(),
       handledBy: currentUser.name,
@@ -111,77 +102,29 @@ export default function EodReportTab({
     showToast(`Issue logged under ${currentUser.name}.`);
   };
 
-  // Captures ONLY the exact EOD Report card pixel-for-pixel into a landscape PDF, downloads it, and saves to Cloudflare D1 / Archive
-  const handleSaveAndDownloadPdf = async () => {
-    setSavingPdf(true);
-    const wasEditing = editMode;
+  const handleDownloadPdf = async (chooseFolder = false) => {
+    setExportingPdf(true);
     try {
-      if (wasEditing) {
+      if (editMode) {
         setEditMode(false);
-        // Wait one frame so live inputs revert to clean report cells before capture
         await new Promise((r) => setTimeout(r, 120));
       }
-
-      const { fileName, dataUrl } = await generateExactCardPdf(
-        eodCardRef.current,
-        dateIso
-      );
-
-      const entry = {
-        id: `pdf-${Date.now()}`,
-        fileName,
-        dateIso,
-        dateLabel,
-        savedBy: currentUser.name,
-        savedAt: new Date().toLocaleString('en-AU', {
-          day: '2-digit',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        runCount: runs.length,
-        totalStops,
-        returnRows,
-        dataUrl,
-      };
-
-      const { savedToCloud } = await saveArchivedPdf(entry);
-
-      setSavedPdfs((prev) => [
-        { ...entry, cloudSaved: savedToCloud, dataUrl: savedToCloud ? '' : dataUrl },
-        ...prev.filter((p) => p.fileName !== fileName),
-      ]);
-
-      showToast(
-        savedToCloud
-          ? `Saved ${fileName} to Cloudflare D1 & downloaded!`
-          : `Saved ${fileName} to PDF Archive & downloaded!`
-      );
+      const res = await downloadExactEodPdf(eodCardRef.current, dateIso, {
+        chooseFolder,
+      });
+      if (!res?.cancelled) {
+        showToast(
+          res.savedViaPicker
+            ? `Saved ${res.fileName} to your selected folder.`
+            : `Downloaded ${res.fileName} to your local Downloads folder.`
+        );
+      }
     } catch (err) {
       console.error(err);
       showToast('Could not generate PDF. Please try again.');
     } finally {
-      setSavingPdf(false);
+      setExportingPdf(false);
     }
-  };
-
-  const reDownloadArchivedPdf = async (entry) => {
-    const dataUrl = await fetchArchivedPdfDataUrl(entry);
-    if (!dataUrl) {
-      showToast('Could not fetch archived PDF.');
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = entry.fileName;
-    a.click();
-    showToast(`Downloaded ${entry.fileName}.`);
-  };
-
-  const deleteArchivedPdf = async (id) => {
-    await deleteArchivedPdfRecord(id);
-    setSavedPdfs((prev) => prev.filter((p) => p.id !== id));
-    showToast('Removed PDF from archive.');
   };
 
   const exportPayrollCsv = () => {
@@ -213,8 +156,11 @@ export default function EodReportTab({
     a.href = URL.createObjectURL(blob);
     a.download = `Selwyns-Payroll-${dateIso}.csv`;
     a.click();
-    showToast('Payroll CSV downloaded.');
+    showToast('Payroll CSV downloaded to local folder.');
   };
+
+  const supportsFolderPicker =
+    typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function';
 
   return (
     <div className="space-y-6">
@@ -222,10 +168,10 @@ export default function EodReportTab({
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-slate-900">
-            End of Day Report &amp; Permanent PDF Archive
+            End of Day Report &amp; Daily Issues
           </h2>
           <p className="text-xs text-slate-500">
-            Always generates &amp; saves a branded 1-page landscape PDF copy for your manager.
+            Downloads ONLY the dark-blue EOD sheet below as an exact colour-matched PDF straight to your local folder.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -246,81 +192,24 @@ export default function EodReportTab({
           >
             <Download className="w-3.5 h-3.5" /> Payroll CSV
           </button>
+          {supportsFolderPicker && (
+            <button
+              onClick={() => handleDownloadPdf(true)}
+              disabled={exportingPdf}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-blue-200 hover:bg-blue-50 text-blue-900 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <FolderDown className="w-4 h-4 text-blue-700" /> Save PDF to Folder...
+            </button>
+          )}
           <button
-            onClick={handleSaveAndDownloadPdf}
-            disabled={savingPdf}
+            onClick={() => handleDownloadPdf(false)}
+            disabled={exportingPdf}
             className="px-4 py-2 rounded-xl text-xs font-bold bg-[#0D254F] hover:bg-[#13356E] text-white inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
           >
             <FileDown className="w-4 h-4 text-sky-300" />
-            {savingPdf ? 'Saving PDF...' : 'Save & Download EOD PDF'}
+            {exportingPdf ? 'Building PDF...' : 'Download EOD PDF'}
           </button>
         </div>
-      </div>
-
-      {/* SAVED EOD PDF ARCHIVE */}
-      <div className="no-print bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-blue-50/40">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-blue-700" />
-            <h3 className="font-bold text-slate-900 text-sm">
-              Saved EOD PDF Archive ({savedPdfs.length})
-            </h3>
-          </div>
-          <span className="text-[11px] font-semibold text-slate-500">
-            Every saved EOD PDF is stored here for instant re-download
-          </span>
-        </div>
-
-        {savedPdfs.length === 0 ? (
-          <div className="p-5 text-xs text-slate-500 flex items-center justify-between flex-wrap gap-3">
-            <span>
-              No EOD PDFs archived yet. Click <strong>Save &amp; Download EOD PDF</strong> above to generate and store today&apos;s official PDF report.
-            </span>
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {savedPdfs.map((pdf) => (
-              <div
-                key={pdf.id}
-                className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-slate-50/70"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-red-50 border border-red-200 text-red-600 font-black text-[10px] flex items-center justify-center shrink-0">
-                    PDF
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-slate-900 flex items-center gap-2">
-                      {pdf.fileName}
-                      {pdf.cloudSaved && (
-                        <span className="inline-flex items-center gap-1 text-[10px] bg-blue-50 text-blue-800 px-2 py-0.5 rounded-full font-bold">
-                          <Cloud className="w-3 h-3" /> Cloudflare D1
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {pdf.dateLabel} · {pdf.runCount} runs · {pdf.totalStops} stops / {pdf.returnRows} returns · Saved by <strong>{pdf.savedBy}</strong> ({pdf.savedAt})
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => reDownloadArchivedPdf(pdf)}
-                    className="px-3 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-sky-300" /> Download PDF
-                  </button>
-                  <button
-                    onClick={() => deleteArchivedPdf(pdf.id)}
-                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                    title="Delete archived PDF"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* ADMIN ISSUE HANDLER LOG */}
@@ -471,7 +360,7 @@ export default function EodReportTab({
         )}
       </div>
 
-      {/* LIVE SELWYNS EOD REPORT SHEET (ONLY THIS CARD IS CAPTURED INTO THE PDF!) */}
+      {/* EXACT SELWYNS EOD REPORT SHEET (ONLY THIS ELEMENT IS EXPORTED TO PDF!) */}
       <div
         ref={eodCardRef}
         className="bg-white border-2 border-[#0D254F] rounded-2xl overflow-hidden shadow-xs"
@@ -777,7 +666,7 @@ export default function EodReportTab({
                 <thead>
                   <tr className="bg-[#0D254F] text-white text-[10.5px]">
                     <th className="p-1.5 border border-blue-950 text-left w-28">ECO TEAM</th>
-                    <th className="p-1.5 border border-blue-950 text-left">ECO YARD TRUCKS</th>
+                    <th className="p-1.5 border border-blue-950 text-left">ASSIGNED YARD TRUCKS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -810,7 +699,7 @@ export default function EodReportTab({
               </div>
             </div>
             <div className="mt-2 pt-2 border-t border-slate-100 text-slate-500 space-y-1">
-              <div>• Any rebooked, cancelled, COA, or undelivered order is marked <strong>FAILED</strong>.</div>
+              <div>• Any order rebooked, cancelled, COA, or undelivered is marked <strong>FAILED</strong>.</div>
               <div>• Swapovers &amp; collections always require an <strong>HDCR form</strong>.</div>
             </div>
           </div>
