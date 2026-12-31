@@ -12,6 +12,8 @@ import {
   WEEK_DAYS,
   getInitials,
   isWorkableAvailability,
+  findTimeOffForDate,
+  getEffectiveAvailability,
 } from '../data/initialData';
 
 const STATUS_STYLES = {
@@ -23,10 +25,12 @@ const STATUS_STYLES = {
 };
 
 export default function EmployeeAvailabilityTab({
+  dateIso,
   dateLabel,
   employees,
   setEmployees,
   runs,
+  timeOffRequests = [],
   showToast,
 }) {
   const [filterStatus, setFilterStatus] = useState('ALL');
@@ -37,9 +41,15 @@ export default function EmployeeAvailabilityTab({
   );
 
   const activeEmps = employees.filter((e) => e.active);
-  const availCount = activeEmps.filter((e) => e.todayAvailability === 'Available').length;
-  const standbyCount = activeEmps.filter((e) => e.todayAvailability === 'Standby').length;
-  const outCount = activeEmps.filter((e) => !isWorkableAvailability(e.todayAvailability)).length;
+  const availCount = activeEmps.filter(
+    (e) => getEffectiveAvailability(e, dateIso, timeOffRequests) === 'Available'
+  ).length;
+  const standbyCount = activeEmps.filter(
+    (e) => getEffectiveAvailability(e, dateIso, timeOffRequests) === 'Standby'
+  ).length;
+  const outCount = activeEmps.filter(
+    (e) => !isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests))
+  ).length;
 
   const updateStatus = (empId, newStatus) => {
     const emp = employees.find((e) => e.id === empId);
@@ -82,8 +92,9 @@ export default function EmployeeAvailabilityTab({
       e.role.toLowerCase().includes(search.toLowerCase());
     if (!matchesSearch) return false;
     if (filterStatus === 'ALL') return true;
-    if (filterStatus === 'OUT') return !isWorkableAvailability(e.todayAvailability);
-    return e.todayAvailability === filterStatus;
+    const eff = getEffectiveAvailability(e, dateIso, timeOffRequests);
+    if (filterStatus === 'OUT') return !isWorkableAvailability(eff);
+    return eff === filterStatus;
   });
 
   return (
@@ -209,6 +220,7 @@ export default function EmployeeAvailabilityTab({
             <tbody className="divide-y divide-slate-100">
               {filtered.map((emp) => {
                 const isRostered = rosteredIds.has(emp.id);
+                const dateOff = findTimeOffForDate(emp.id, dateIso, timeOffRequests);
                 return (
                   <tr key={emp.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
@@ -231,19 +243,30 @@ export default function EmployeeAvailabilityTab({
                     </td>
 
                     <td className="py-3 px-3">
-                      <select
-                        value={emp.todayAvailability}
-                        onChange={(e) => updateStatus(emp.id, e.target.value)}
-                        className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
-                          STATUS_STYLES[emp.todayAvailability] || 'bg-white border-slate-200'
-                        }`}
-                      >
-                        {AVAILABILITY_STATUSES.map((st) => (
-                          <option key={st} value={st} className="bg-white text-slate-900">
-                            {st}
-                          </option>
-                        ))}
-                      </select>
+                      {dateOff ? (
+                        <div className="inline-flex flex-col gap-0.5">
+                          <span className="px-2.5 py-1 rounded-xl border bg-red-50 border-red-200 text-red-800 text-xs font-bold">
+                            📅 {dateOff.reason}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            Requested Off ({dateOff.startDate === dateOff.endDate ? dateOff.startDate : `${dateOff.startDate} → ${dateOff.endDate}`})
+                          </span>
+                        </div>
+                      ) : (
+                        <select
+                          value={emp.todayAvailability}
+                          onChange={(e) => updateStatus(emp.id, e.target.value)}
+                          className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                            STATUS_STYLES[emp.todayAvailability] || 'bg-white border-slate-200'
+                          }`}
+                        >
+                          {AVAILABILITY_STATUSES.map((st) => (
+                            <option key={st} value={st} className="bg-white text-slate-900">
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </td>
 
                     <td className="py-3 px-3">

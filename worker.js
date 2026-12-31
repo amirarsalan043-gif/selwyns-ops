@@ -209,11 +209,14 @@ async function ensureSchema(db) {
       adhoc INTEGER NOT NULL DEFAULT 0,
       sign_in TEXT DEFAULT '',
       driver_sign_in TEXT DEFAULT '',
+      driver_signed_in_by TEXT DEFAULT '',
       offsider_sign_in TEXT DEFAULT '',
+      offsider_signed_in_by TEXT DEFAULT '',
       sign_in_source TEXT DEFAULT '',
       depart TEXT DEFAULT '',
       end_trip TEXT DEFAULT '',
       end_trip_source TEXT DEFAULT '',
+      signed_off_by TEXT DEFAULT '',
       returns_json TEXT NOT NULL DEFAULT '[]',
       redel_status TEXT NOT NULL DEFAULT 'CLEAN',
       redel_text TEXT NOT NULL DEFAULT 'CLEAN SHEET',
@@ -246,13 +249,26 @@ async function ensureSchema(db) {
       booked_by TEXT NOT NULL,
       notes TEXT DEFAULT ''
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS time_off_requests (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      employee_name TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT 'Requested Off',
+      notes TEXT DEFAULT '',
+      added_by TEXT NOT NULL DEFAULT ''
+    )`),
   ]);
 
   const migrations = [
     "ALTER TABLE employees ADD COLUMN first_name TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE employees ADD COLUMN surname TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN driver_sign_in TEXT DEFAULT ''",
+    "ALTER TABLE daily_runs ADD COLUMN driver_signed_in_by TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN offsider_sign_in TEXT DEFAULT ''",
+    "ALTER TABLE daily_runs ADD COLUMN offsider_signed_in_by TEXT DEFAULT ''",
+    "ALTER TABLE daily_runs ADD COLUMN signed_off_by TEXT DEFAULT ''",
   ];
   for (const sql of migrations) {
     try {
@@ -351,7 +367,7 @@ async function handleGetWorkspace(request, env) {
   const dateIso =
     url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
 
-  const [empRes, trkRes, runRes, issRes, srvRes] = await env.DB.batch([
+  const [empRes, trkRes, runRes, issRes, srvRes, offRes] = await env.DB.batch([
     env.DB.prepare(
       'SELECT id, first_name, surname, name, username, phone, role, active, today_availability, weekly_avail, avail_note, CASE WHEN password != "" THEN 1 ELSE 0 END AS has_password FROM employees ORDER BY role ASC, name ASC'
     ),
@@ -359,6 +375,7 @@ async function handleGetWorkspace(request, env) {
     env.DB.prepare('SELECT * FROM daily_runs WHERE run_date = ? ORDER BY rowid ASC').bind(dateIso),
     env.DB.prepare('SELECT * FROM daily_issues WHERE issue_date = ? ORDER BY rowid DESC').bind(dateIso),
     env.DB.prepare('SELECT * FROM service_bookings ORDER BY date DESC, rowid DESC'),
+    env.DB.prepare('SELECT * FROM time_off_requests ORDER BY start_date ASC, rowid DESC'),
   ]);
 
   const employees = (empRes.results || []).map((r) => {
@@ -408,11 +425,14 @@ async function handleGetWorkspace(request, env) {
     adhoc: Boolean(r.adhoc),
     signIn: r.sign_in || '',
     driverSignIn: r.driver_sign_in || r.sign_in || '',
+    driverSignedInBy: r.driver_signed_in_by || '',
     offsiderSignIn: r.offsider_sign_in || '',
+    offsiderSignedInBy: r.offsider_signed_in_by || '',
     signInSource: r.sign_in_source || '',
     depart: r.depart || '',
     endTrip: r.end_trip || '',
     endTripSource: r.end_trip_source || '',
+    signedOffBy: r.signed_off_by || '',
     returns: safeParse(r.returns_json, []),
     redelStatus: r.redel_status || 'CLEAN',
     redelText: r.redel_text || 'CLEAN SHEET',
@@ -447,10 +467,21 @@ async function handleGetWorkspace(request, env) {
     notes: r.notes || '',
   }));
 
+  const timeOffRequests = (offRes.results || []).map((r) => ({
+    id: r.id,
+    employeeId: r.employee_id,
+    employeeName: r.employee_name,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    reason: r.reason || 'Requested Off',
+    notes: r.notes || '',
+    addedBy: r.added_by || '',
+  }));
+
   return json({
     dateIso,
     syncedAt: new Date().toISOString(),
-    data: { employees, trucks, runs, issues, serviceBookings },
+    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests },
   });
 }
 
@@ -469,6 +500,7 @@ async function handlePutWorkspace(request, env) {
     runs = [],
     issues = [],
     serviceBookings = [],
+    timeOffRequests = [],
   } = body;
 
   const targetDate = dateIso || new Date().toISOString().slice(0, 10);
@@ -485,6 +517,7 @@ async function handlePutWorkspace(request, env) {
     env.DB.prepare('DELETE FROM daily_runs WHERE run_date = ?').bind(targetDate),
     env.DB.prepare('DELETE FROM daily_issues WHERE issue_date = ?').bind(targetDate),
     env.DB.prepare('DELETE FROM service_bookings'),
+    env.DB.prepare('DELETE FROM time_off_requests'),
   ];
 
   for (const e of employees) {
@@ -549,9 +582,9 @@ async function handlePutWorkspace(request, env) {
       env.DB.prepare(
         `INSERT INTO daily_runs
           (id, run_date, wave, truck_id, driver_id, offsider_id, login_override, area, vol_pct, stops, adhoc,
-           sign_in, driver_sign_in, offsider_sign_in, sign_in_source, depart, end_trip, end_trip_source, returns_json, redel_status, redel_text,
+           sign_in, driver_sign_in, driver_signed_in_by, offsider_sign_in, offsider_signed_in_by, sign_in_source, depart, end_trip, end_trip_source, signed_off_by, returns_json, redel_status, redel_text,
            gear_check, damage, signed_off, last_edited_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         r.id,
         targetDate,
@@ -566,11 +599,14 @@ async function handlePutWorkspace(request, env) {
         r.adhoc ? 1 : 0,
         r.driverSignIn || r.signIn || '',
         r.driverSignIn || '',
+        r.driverSignedInBy || '',
         r.offsiderSignIn || '',
+        r.offsiderSignedInBy || '',
         r.signInSource || '',
         r.depart || '',
         r.endTrip || '',
         r.endTripSource || '',
+        r.signedOffBy || '',
         JSON.stringify(r.returns || []),
         r.redelStatus || 'CLEAN',
         r.redelText || 'CLEAN SHEET',
@@ -624,8 +660,184 @@ async function handlePutWorkspace(request, env) {
     );
   }
 
+  for (const off of timeOffRequests) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO time_off_requests
+          (id, employee_id, employee_name, start_date, end_date, reason, notes, added_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        off.id,
+        off.employeeId,
+        off.employeeName,
+        off.startDate,
+        off.endDate || off.startDate,
+        off.reason || 'Requested Off',
+        off.notes || '',
+        off.addedBy || admin.name
+      )
+    );
+  }
+
   await env.DB.batch(stmts);
   return json({ ok: true, dateIso: targetDate, syncedAt: new Date().toISOString() });
+}
+
+// ============================================================
+// ATOMIC PER-RUN CONCURRENCY HANDLERS (No Admin Overwrites!)
+// ============================================================
+function mapRunRow(r) {
+  return {
+    id: r.id,
+    wave: r.wave || '6:00AM',
+    truckId: r.truck_id || '',
+    driverId: r.driver_id || '',
+    offsiderId: r.offsider_id || '',
+    loginOverride: r.login_override || '',
+    area: r.area || '',
+    volPct: Number(r.vol_pct) || 0,
+    stops: Number(r.stops) || 0,
+    adhoc: Boolean(r.adhoc),
+    signIn: r.sign_in || '',
+    driverSignIn: r.driver_sign_in || r.sign_in || '',
+    driverSignedInBy: r.driver_signed_in_by || '',
+    offsiderSignIn: r.offsider_sign_in || '',
+    offsiderSignedInBy: r.offsider_signed_in_by || '',
+    signInSource: r.sign_in_source || '',
+    depart: r.depart || '',
+    endTrip: r.end_trip || '',
+    endTripSource: r.end_trip_source || '',
+    signedOffBy: r.signed_off_by || '',
+    returns: safeParse(r.returns_json, []),
+    redelStatus: r.redel_status || 'CLEAN',
+    redelText: r.redel_text || 'CLEAN SHEET',
+    gearCheck: r.gear_check || 'ON BOARD',
+    damage: r.damage || 'N',
+    signedOff: Boolean(r.signed_off),
+    lastEditedBy: r.last_edited_by || '',
+  };
+}
+
+async function handlePatchRun(runId, action, request, env) {
+  await ensureSchema(env.DB);
+  const admin = await getAuthenticatedAdmin(request, env);
+  if (!admin) return json({ error: 'Authentication required.' }, 401);
+
+  const existing = await env.DB.prepare('SELECT * FROM daily_runs WHERE id = ?')
+    .bind(runId)
+    .first();
+  if (!existing) {
+    return json({ error: `Run ${runId} not found in database yet.` }, 404);
+  }
+
+  const body = await request.json();
+
+  if (action === 'checkin') {
+    const { slot, time = '', undo = false } = body; // slot: 'driver' | 'offsider'
+    if (slot === 'driver') {
+      if (!undo && existing.driver_sign_in) {
+        return json({
+          ok: true,
+          alreadyUpdated: true,
+          updatedBy: existing.driver_signed_in_by || 'Another Admin',
+          run: mapRunRow(existing),
+        });
+      }
+      const nextTime = undo ? '' : time;
+      const nextBy = undo ? '' : admin.name;
+      const nextSignIn = undo ? existing.offsider_sign_in || '' : time;
+      await env.DB.prepare(
+        `UPDATE daily_runs
+         SET driver_sign_in = ?, driver_signed_in_by = ?, sign_in = ?, sign_in_source = ?
+         WHERE id = ?`
+      )
+        .bind(nextTime, nextBy, nextSignIn, undo ? existing.sign_in_source : 'AUTO', runId)
+        .run();
+    } else if (slot === 'offsider') {
+      if (!undo && existing.offsider_sign_in) {
+        return json({
+          ok: true,
+          alreadyUpdated: true,
+          updatedBy: existing.offsider_signed_in_by || 'Another Admin',
+          run: mapRunRow(existing),
+        });
+      }
+      const nextTime = undo ? '' : time;
+      const nextBy = undo ? '' : admin.name;
+      const nextSignIn = existing.driver_sign_in || existing.sign_in || nextTime;
+      await env.DB.prepare(
+        `UPDATE daily_runs
+         SET offsider_sign_in = ?, offsider_signed_in_by = ?, sign_in = ?, sign_in_source = ?
+         WHERE id = ?`
+      )
+        .bind(nextTime, nextBy, nextSignIn, undo ? existing.sign_in_source : 'AUTO', runId)
+        .run();
+    } else {
+      return json({ error: 'Invalid slot' }, 400);
+    }
+
+    const updated = await env.DB.prepare('SELECT * FROM daily_runs WHERE id = ?')
+      .bind(runId)
+      .first();
+    return json({ ok: true, alreadyUpdated: false, run: mapRunRow(updated) });
+  }
+
+  if (action === 'depart') {
+    const { time = '' } = body;
+    await env.DB.prepare('UPDATE daily_runs SET depart = ? WHERE id = ?')
+      .bind(time, runId)
+      .run();
+    const updated = await env.DB.prepare('SELECT * FROM daily_runs WHERE id = ?')
+      .bind(runId)
+      .first();
+    return json({ ok: true, run: mapRunRow(updated) });
+  }
+
+  if (action === 'signoff') {
+    const {
+      endTrip = '',
+      returns = [],
+      redelStatus = 'CLEAN',
+      redelText = 'CLEAN SHEET',
+      gearCheck = 'ON BOARD',
+      damage = 'N',
+      force = false,
+    } = body;
+
+    if (!force && existing.signed_off && existing.signed_off_by && existing.signed_off_by !== admin.name) {
+      return json({
+        ok: true,
+        alreadyUpdated: true,
+        updatedBy: existing.signed_off_by,
+        run: mapRunRow(existing),
+      });
+    }
+
+    await env.DB.prepare(
+      `UPDATE daily_runs
+       SET end_trip = ?, end_trip_source = 'AUTO', signed_off = 1, signed_off_by = ?,
+           returns_json = ?, redel_status = ?, redel_text = ?, gear_check = ?, damage = ?
+       WHERE id = ?`
+    )
+      .bind(
+        endTrip,
+        admin.name,
+        JSON.stringify(returns),
+        redelStatus,
+        redelText,
+        gearCheck,
+        damage,
+        runId
+      )
+      .run();
+
+    const updated = await env.DB.prepare('SELECT * FROM daily_runs WHERE id = ?')
+      .bind(runId)
+      .first();
+    return json({ ok: true, alreadyUpdated: false, run: mapRunRow(updated) });
+  }
+
+  return json({ error: 'Unknown run action' }, 400);
 }
 
 export default {
@@ -662,6 +874,10 @@ export default {
           if (request.method === 'GET') return await handleGetWorkspace(request, env);
           if (request.method === 'PUT') return await handlePutWorkspace(request, env);
           return json({ error: 'Method not allowed' }, 405);
+        }
+        const runMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/(checkin|depart|signoff)$/);
+        if (runMatch && request.method === 'PATCH') {
+          return await handlePatchRun(decodeURIComponent(runMatch[1]), runMatch[2], request, env);
         }
         return json({ error: 'Not found' }, 404);
       } catch (err) {

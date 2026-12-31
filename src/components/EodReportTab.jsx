@@ -505,8 +505,9 @@ export default function EodReportTab({
                       <td className="p-2 border border-slate-200 text-center font-bold">
                         {trk?.type || '10T'}
                       </td>
-                      <td className="p-2 border border-slate-200 text-center font-black">
-                        {trk?.rego || 'TBD'}
+                      <td className="p-2 border border-slate-200 text-center">
+                        <div className="font-black">{trk?.rego || 'TBD'}</div>
+                        <div className="text-[9px] font-mono text-slate-400">{r.id}</div>
                       </td>
                       <td
                         className={`p-2 border border-slate-200 font-bold ${

@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   Users,
   CalendarCheck,
+  CalendarOff,
   Wrench,
   LogOut,
   Calendar,
@@ -23,6 +24,7 @@ import {
   INITIAL_ISSUES,
   INITIAL_SERVICE_BOOKINGS,
   isWorkableAvailability,
+  getEffectiveAvailability,
   getInitials,
   getTodayIso,
   formatIsoDateLong,
@@ -38,6 +40,7 @@ import RosterTab from './components/RosterTab';
 import YardKioskTab from './components/YardKioskTab';
 import EodReportTab from './components/EodReportTab';
 import EmployeeAvailabilityTab from './components/EmployeeAvailabilityTab';
+import RequestedOffTab from './components/RequestedOffTab';
 import TruckServiceTab from './components/TruckServiceTab';
 import StaffFleetTab from './components/StaffFleetTab';
 
@@ -58,6 +61,10 @@ const PAGE_META = {
     title: 'Employee Availability',
     subtitle: 'Weekly workdays, Standby pool, and Leave / Sick / RDO synced live with Roster & EOD.',
   },
+  requestedOff: {
+    title: 'Requested Off & Time Off',
+    subtitle: 'Schedule specific dates off — automatically blocks employees from being rostered on those dates.',
+  },
   service: {
     title: 'Truck Service & Mechanic Schedules',
     subtitle: 'Service intervals, Rego & COI dates, and workshop bookings synced with fleet status.',
@@ -75,6 +82,7 @@ export default function App() {
   const [runs, setRuns] = useState(INITIAL_RUNS);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
+  const [timeOffRequests, setTimeOffRequests] = useState([]);
 
   const [authChecked, setAuthChecked] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
@@ -89,6 +97,38 @@ export default function App() {
   const [toast, setToast] = useState('');
 
   const saveTimerRef = useRef(null);
+  const dirtyRef = useRef(false);
+
+  // Wrapped setters so ONLY genuine local edits mark workspace dirty (never background server syncs!)
+  const updateEmployees = useCallback((updater) => {
+    dirtyRef.current = true;
+    setEmployees(updater);
+  }, []);
+  const updateTrucks = useCallback((updater) => {
+    dirtyRef.current = true;
+    setTrucks(updater);
+  }, []);
+  const updateRuns = useCallback((updater) => {
+    dirtyRef.current = true;
+    setRuns(updater);
+  }, []);
+  const updateIssues = useCallback((updater) => {
+    dirtyRef.current = true;
+    setIssues(updater);
+  }, []);
+  const updateServiceBookings = useCallback((updater) => {
+    dirtyRef.current = true;
+    setServiceBookings(updater);
+  }, []);
+  const updateTimeOffRequests = useCallback((updater) => {
+    dirtyRef.current = true;
+    setTimeOffRequests(updater);
+  }, []);
+
+  // Atomic run update returned directly from PATCH /api/runs/:id/* — does NOT trigger full workspace PUT!
+  const handleAtomicRunUpdated = useCallback((updatedRun) => {
+    setRuns((prev) => prev.map((r) => (r.id === updatedRun.id ? updatedRun : r)));
+  }, []);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -128,6 +168,7 @@ export default function App() {
           if (Array.isArray(data.runs)) setRuns(data.runs);
           if (Array.isArray(data.issues)) setIssues(data.issues);
           if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
+          if (Array.isArray(data.timeOffRequests)) setTimeOffRequests(data.timeOffRequests);
         }
         setStorageSource(source);
         setDbError(error || '');
@@ -153,21 +194,32 @@ export default function App() {
     refreshFromServer(dateIso, { quiet: true });
   }, [currentUser, dateIso, refreshFromServer]);
 
-  // Refresh quietly when returning to the browser tab so multiple Admins stay in sync
+  // Refresh quietly every 5 seconds & on tab focus so 2+ Admins see live check-ins / sign-offs!
   useEffect(() => {
     if (!currentUser) return;
+    const pollIfSafe = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (dirtyRef.current) return; // Never clobber an unsaved local edit in progress
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+      refreshFromServer(dateIso, { quiet: true });
+    };
+    const interval = setInterval(pollIfSafe, 5000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !dirtyRef.current) {
         refreshFromServer(dateIso, { quiet: true });
       }
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [currentUser, dateIso, refreshFromServer]);
 
-  // Auto-save edits to Cloudflare D1 (debounced)
+  // Auto-save ONLY when local edits occurred (dirtyRef === true)
   useEffect(() => {
-    if (!hydrated || !currentUser) return;
+    if (!hydrated || !currentUser || !dirtyRef.current) return;
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       saveWorkspace({
@@ -177,10 +229,11 @@ export default function App() {
         runs,
         issues,
         serviceBookings,
+        timeOffRequests,
       }).then(({ source, error }) => {
+        dirtyRef.current = false;
         setStorageSource(source);
         setDbError(error || '');
-        // Clear transient plaintext newPassword after it has been hashed & saved
         if (!error && employees.some((e) => e.newPassword)) {
           setEmployees((prev) =>
             prev.map((e) => (e.newPassword ? { ...e, newPassword: '' } : e))
@@ -189,16 +242,26 @@ export default function App() {
       });
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [hydrated, currentUser, dateIso, employees, trucks, runs, issues, serviceBookings]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, issues, serviceBookings, timeOffRequests]);
 
   const dateLabel = formatIsoDateLong(dateIso);
 
   const standby = {
     in: employees
-      .filter((e) => e.active && e.todayAvailability === 'Standby')
+      .filter(
+        (e) =>
+          e.active &&
+          getEffectiveAvailability(e, dateIso, timeOffRequests) === 'Standby'
+      )
       .map((e) => e.name),
     out: employees
-      .filter((e) => e.active && !isWorkableAvailability(e.todayAvailability))
+      .filter(
+        (e) =>
+          e.active &&
+          !isWorkableAvailability(
+            getEffectiveAvailability(e, dateIso, timeOffRequests)
+          )
+      )
       .map((e) => e.name),
   };
 
@@ -225,7 +288,7 @@ export default function App() {
       hour: '2-digit',
       minute: '2-digit',
     });
-    setIssues((prev) => [
+    updateIssues((prev) => [
       { id: `iss-${Date.now()}`, timestamp: now, ...newIssue },
       ...prev,
     ]);
@@ -233,7 +296,7 @@ export default function App() {
 
   const toggleIssueStatus = (issueId) => {
     if (!currentUser) return;
-    setIssues((prev) =>
+    updateIssues((prev) =>
       prev.map((i) =>
         i.id === issueId
           ? {
@@ -272,6 +335,9 @@ export default function App() {
   const pendingSignOffs = runs.filter((r) => !r.signedOff).length;
   const openIssuesCount = issues.filter((i) => i.status === 'Open').length;
   const outStaffCount = standby.out.length;
+  const offOnSelectedDateCount = timeOffRequests.filter(
+    (r) => r.startDate <= dateIso && (r.endDate || r.startDate) >= dateIso
+  ).length;
   const workshopCount = trucks.filter((t) => t.status === 'In Workshop').length;
 
   const navGroups = [
@@ -306,6 +372,13 @@ export default function App() {
           label: 'Employee Availability',
           icon: CalendarCheck,
           badge: outStaffCount > 0 ? `${outStaffCount} out` : null,
+          badgeStyle: 'bg-red-500/20 text-red-200 border border-red-400/30',
+        },
+        {
+          id: 'requestedOff',
+          label: 'Requested Off',
+          icon: CalendarOff,
+          badge: offOnSelectedDateCount > 0 ? `${offOnSelectedDateCount}` : null,
           badgeStyle: 'bg-red-500/20 text-red-200 border border-red-400/30',
         },
         {
@@ -524,12 +597,14 @@ export default function App() {
         <main className="p-5 sm:p-8 max-w-[1440px] w-full mx-auto flex-1">
           {activeTab === 'roster' && (
             <RosterTab
+              dateIso={dateIso}
               dateLabel={dateLabel}
               runs={runs}
-              setRuns={setRuns}
+              setRuns={updateRuns}
               employees={employees}
               trucks={trucks}
               standby={standby}
+              timeOffRequests={timeOffRequests}
               onGoToStaff={() => setActiveTab('staff')}
               showToast={showToast}
             />
@@ -538,7 +613,8 @@ export default function App() {
             <YardKioskTab
               dateLabel={dateLabel}
               runs={runs}
-              setRuns={setRuns}
+              setRuns={updateRuns}
+              onAtomicRunUpdated={handleAtomicRunUpdated}
               employees={employees}
               trucks={trucks}
               addIssue={addIssue}
@@ -551,7 +627,7 @@ export default function App() {
               dateIso={dateIso}
               dateLabel={dateLabel}
               runs={runs}
-              setRuns={setRuns}
+              setRuns={updateRuns}
               employees={employees}
               trucks={trucks}
               issues={issues}
@@ -565,19 +641,32 @@ export default function App() {
           )}
           {activeTab === 'availability' && (
             <EmployeeAvailabilityTab
+              dateIso={dateIso}
               dateLabel={dateLabel}
               employees={employees}
-              setEmployees={setEmployees}
+              setEmployees={updateEmployees}
               runs={runs}
+              timeOffRequests={timeOffRequests}
+              showToast={showToast}
+            />
+          )}
+          {activeTab === 'requestedOff' && (
+            <RequestedOffTab
+              dateIso={dateIso}
+              dateLabel={dateLabel}
+              employees={employees}
+              timeOffRequests={timeOffRequests}
+              setTimeOffRequests={updateTimeOffRequests}
+              currentUser={currentUser}
               showToast={showToast}
             />
           )}
           {activeTab === 'service' && (
             <TruckServiceTab
               trucks={trucks}
-              setTrucks={setTrucks}
+              setTrucks={updateTrucks}
               serviceBookings={serviceBookings}
-              setServiceBookings={setServiceBookings}
+              setServiceBookings={updateServiceBookings}
               currentUser={currentUser}
               showToast={showToast}
             />
@@ -585,9 +674,9 @@ export default function App() {
           {activeTab === 'staff' && (
             <StaffFleetTab
               employees={employees}
-              setEmployees={setEmployees}
+              setEmployees={updateEmployees}
               trucks={trucks}
-              setTrucks={setTrucks}
+              setTrucks={updateTrucks}
               runs={runs}
               currentUser={currentUser}
               showToast={showToast}

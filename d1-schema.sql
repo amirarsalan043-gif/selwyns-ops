@@ -42,11 +42,14 @@ CREATE TABLE IF NOT EXISTS daily_runs (
   adhoc INTEGER NOT NULL DEFAULT 0,
   sign_in TEXT DEFAULT '',
   driver_sign_in TEXT DEFAULT '',
+  driver_signed_in_by TEXT DEFAULT '',
   offsider_sign_in TEXT DEFAULT '',
+  offsider_signed_in_by TEXT DEFAULT '',
   sign_in_source TEXT DEFAULT '',
   depart TEXT DEFAULT '',
   end_trip TEXT DEFAULT '',
   end_trip_source TEXT DEFAULT '',
+  signed_off_by TEXT DEFAULT '',
   returns_json TEXT NOT NULL DEFAULT '[]',
   redel_status TEXT NOT NULL DEFAULT 'CLEAN',
   redel_text TEXT NOT NULL DEFAULT 'CLEAN SHEET',
@@ -82,6 +85,18 @@ CREATE TABLE IF NOT EXISTS service_bookings (
   notes TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS time_off_requests (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT 'Requested Off',
+  notes TEXT DEFAULT '',
+  added_by TEXT NOT NULL DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date);
 CREATE INDEX IF NOT EXISTS idx_daily_issues_date ON daily_issues(issue_date);
 CREATE INDEX IF NOT EXISTS idx_service_bookings_date ON service_bookings(date DESC);
+CREATE INDEX IF NOT EXISTS idx_time_off_dates ON time_off_requests(start_date, end_date);

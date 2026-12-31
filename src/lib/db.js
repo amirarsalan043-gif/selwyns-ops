@@ -134,6 +134,7 @@ export async function loadWorkspace(dateIso) {
       employees: shared.employees || [],
       trucks: shared.trucks || [],
       serviceBookings: shared.serviceBookings || [],
+      timeOffRequests: shared.timeOffRequests || [],
       runs: day.runs || [],
       issues: day.issues || [],
     },
@@ -142,7 +143,7 @@ export async function loadWorkspace(dateIso) {
 }
 
 export async function saveWorkspace(payload) {
-  const { dateIso, employees, trucks, serviceBookings, runs, issues } = payload;
+  const { dateIso, employees, trucks, serviceBookings, timeOffRequests, runs, issues } = payload;
 
   try {
     const r = await fetchJson('/api/workspace', {
@@ -159,7 +160,7 @@ export async function saveWorkspace(payload) {
   }
 
   // Local dev mirror
-  writeLocalShared({ employees, trucks, serviceBookings });
+  writeLocalShared({ employees, trucks, serviceBookings, timeOffRequests });
   try {
     localStorage.setItem(
       `${LOCAL_DAY_PREFIX}${dateIso}`,
@@ -169,4 +170,55 @@ export async function saveWorkspace(payload) {
     // ignore
   }
   return { source: 'local', error: null };
+}
+
+export async function patchRunCheckin(runId, { slot, time, undo = false }) {
+  try {
+    const r = await fetchJson(`/api/runs/${encodeURIComponent(runId)}/checkin`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slot, time, undo }),
+    });
+    if (r.apiAvailable) {
+      if (r.ok) return { apiHandled: true, ...r.data };
+      return { apiHandled: true, ok: false, error: r.data?.error || `HTTP ${r.status}` };
+    }
+  } catch {
+    // local dev fallback
+  }
+  return { apiHandled: false, ok: true };
+}
+
+export async function patchRunDepart(runId, { time }) {
+  try {
+    const r = await fetchJson(`/api/runs/${encodeURIComponent(runId)}/depart`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ time }),
+    });
+    if (r.apiAvailable) {
+      if (r.ok) return { apiHandled: true, ...r.data };
+      return { apiHandled: true, ok: false, error: r.data?.error || `HTTP ${r.status}` };
+    }
+  } catch {
+    // local dev fallback
+  }
+  return { apiHandled: false, ok: true };
+}
+
+export async function patchRunSignoff(runId, payload) {
+  try {
+    const r = await fetchJson(`/api/runs/${encodeURIComponent(runId)}/signoff`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (r.apiAvailable) {
+      if (r.ok) return { apiHandled: true, ...r.data };
+      return { apiHandled: true, ok: false, error: r.data?.error || `HTTP ${r.status}` };
+    }
+  } catch {
+    // local dev fallback
+  }
+  return { apiHandled: false, ok: true };
 }

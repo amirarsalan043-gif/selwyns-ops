@@ -16,17 +16,21 @@ import {
 import {
   WAVE_TIMES,
   isWorkableAvailability,
+  getEffectiveAvailability,
   formatWhatsAppMention,
+  generateRunId,
 } from '../data/initialData';
 import SearchableSelect from './SearchableSelect';
 
 export default function RosterTab({
+  dateIso,
   dateLabel,
   runs,
   setRuns,
   employees,
   trucks,
   standby,
+  timeOffRequests = [],
   onGoToStaff,
   showToast,
 }) {
@@ -46,8 +50,11 @@ export default function RosterTab({
     (t) => !usedTruckIds.has(t.id)
   ).length;
 
+  // Excludes anyone marked Sick/Leave/RDO OR scheduled Requested Off for this specific dateIso!
   const workableStaffPool = employees.filter(
-    (e) => e.active && isWorkableAvailability(e.todayAvailability)
+    (e) =>
+      e.active &&
+      isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests))
   );
   const unassignedStaffCount = workableStaffPool.filter(
     (e) => !usedPersonIds.has(e.id)
@@ -83,10 +90,11 @@ export default function RosterTab({
       showToast('No available trucks left. Add trucks in Staff & Fleet first.');
       return;
     }
+    const newRunId = generateRunId(dateIso);
     setRuns((prev) => [
       ...prev,
       {
-        id: `run-${Date.now()}`,
+        id: newRunId,
         wave: '6:00AM',
         truckId: nextTruck.id,
         driverId: '',
@@ -98,13 +106,16 @@ export default function RosterTab({
         adhoc: false,
         signIn: '',
         driverSignIn: '',
+        driverSignedInBy: '',
         offsiderSignIn: '',
+        offsiderSignedInBy: '',
         signInSource: '',
         depart: '',
         roadEnd: '',
         roadSuburb: '',
         endTrip: '',
         endTripSource: '',
+        signedOffBy: '',
         returns: [],
         redelStatus: 'CLEAN',
         redelText: 'CLEAN SHEET',
@@ -114,7 +125,7 @@ export default function RosterTab({
         lastEditedBy: '',
       },
     ]);
-    showToast(`Added run with Truck ${nextTruck.rego}.`);
+    showToast(`Added ${newRunId} with Truck ${nextTruck.rego}.`);
   };
 
   const removeRun = (runId) => {
@@ -320,8 +331,11 @@ export default function RosterTab({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 mb-3 border-b border-slate-100">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-500 font-bold text-xs flex items-center justify-center">
-                          {idx + 1}
+                        <span
+                          className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 font-mono font-bold text-[10.5px]"
+                          title="Unique Run ID"
+                        >
+                          {r.id}
                         </span>
 
                         <div className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">

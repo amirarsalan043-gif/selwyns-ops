@@ -10,12 +10,14 @@ import {
   Search,
 } from 'lucide-react';
 import { formatTime12, formatReturnsList, getInitials } from '../data/initialData';
+import { patchRunCheckin, patchRunDepart, patchRunSignoff } from '../lib/db';
 import ReturnsBuilder from './ReturnsBuilder';
 
 export default function YardKioskTab({
   dateLabel,
   runs,
   setRuns,
+  onAtomicRunUpdated,
   employees,
   trucks,
   addIssue,
@@ -69,6 +71,7 @@ export default function YardKioskTab({
         truckRego: trk?.rego || 'TBD',
         wave: r.wave,
         signedInTime: r.driverSignIn || '',
+        signedInBy: r.driverSignedInBy || '',
       });
     }
     if (r.offsiderId && empById[r.offsiderId]) {
@@ -81,6 +84,7 @@ export default function YardKioskTab({
         truckRego: trk?.rego || 'TBD',
         wave: r.wave,
         signedInTime: r.offsiderSignIn || '',
+        signedInBy: r.offsiderSignedInBy || '',
       });
     }
     return items;
@@ -103,8 +107,34 @@ export default function YardKioskTab({
   const offsidersHere = rollCallPeople.filter((p) => p.slot === 'offsider' && p.signedInTime).length;
   const offsidersTotal = rollCallPeople.filter((p) => p.slot === 'offsider').length;
 
-  const handleMarkHere = (entry) => {
+  const handleMarkHere = async (entry) => {
     const nowHHMM = new Date().toTimeString().slice(0, 5);
+    const res = await patchRunCheckin(entry.runId, {
+      slot: entry.slot,
+      time: nowHHMM,
+      undo: false,
+    });
+
+    if (res.apiHandled) {
+      if (!res.ok) {
+        showToast(res.error || 'Could not save sign-in. Try clicking Sync.');
+        return;
+      }
+      if (res.run) onAtomicRunUpdated(res.run);
+      if (res.alreadyUpdated) {
+        const t = entry.slot === 'driver' ? res.run?.driverSignIn : res.run?.offsiderSignIn;
+        showToast(
+          `${entry.emp.name} was already marked Here by ${res.updatedBy} at ${formatTime12(t)}.`
+        );
+      } else {
+        showToast(
+          `${entry.emp.name} (${entry.roleLabel}) marked Here at ${formatTime12(nowHHMM)}.`
+        );
+      }
+      return;
+    }
+
+    // Local dev mode fallback
     setRuns((prev) =>
       prev.map((r) => {
         if (r.id !== entry.runId) return r;
@@ -112,6 +142,7 @@ export default function YardKioskTab({
           return {
             ...r,
             driverSignIn: nowHHMM,
+            driverSignedInBy: currentUser.name,
             signIn: nowHHMM,
             signInSource: 'AUTO',
           };
@@ -119,6 +150,7 @@ export default function YardKioskTab({
         return {
           ...r,
           offsiderSignIn: nowHHMM,
+          offsiderSignedInBy: currentUser.name,
           signIn: r.driverSignIn || r.signIn || nowHHMM,
           signInSource: 'AUTO',
         };
@@ -127,30 +159,52 @@ export default function YardKioskTab({
     showToast(`${entry.emp.name} (${entry.roleLabel}) marked Here at ${formatTime12(nowHHMM)}.`);
   };
 
-  const handleUndoHere = (entry, e) => {
+  const handleUndoHere = async (entry, e) => {
     e.stopPropagation();
+    const res = await patchRunCheckin(entry.runId, {
+      slot: entry.slot,
+      time: '',
+      undo: true,
+    });
+    if (res.apiHandled) {
+      if (res.ok && res.run) onAtomicRunUpdated(res.run);
+      showToast(`Cleared sign-in time for ${entry.emp.name}.`);
+      return;
+    }
+
     setRuns((prev) =>
       prev.map((r) => {
         if (r.id !== entry.runId) return r;
         if (entry.slot === 'driver') {
-          return { ...r, driverSignIn: '', signIn: r.offsiderSignIn || '' };
+          return {
+            ...r,
+            driverSignIn: '',
+            driverSignedInBy: '',
+            signIn: r.offsiderSignIn || '',
+          };
         }
-        return { ...r, offsiderSignIn: '' };
+        return { ...r, offsiderSignIn: '', offsiderSignedInBy: '' };
       })
     );
     showToast(`Cleared sign-in time for ${entry.emp.name}.`);
   };
 
-  const handleDepartStamp = (run) => {
+  const handleDepartStamp = async (run) => {
     const nowHHMM = new Date().toTimeString().slice(0, 5);
+    const rego = truckById[run.truckId]?.rego || 'Truck';
+    const res = await patchRunDepart(run.id, { time: nowHHMM });
+    if (res.apiHandled && res.ok && res.run) {
+      onAtomicRunUpdated(res.run);
+      showToast(`Depart depot logged for ${rego} at ${formatTime12(nowHHMM)}.`);
+      return;
+    }
     setRuns((prev) =>
       prev.map((r) => (r.id === run.id ? { ...r, depart: nowHHMM } : r))
     );
-    const rego = truckById[run.truckId]?.rego || 'Truck';
     showToast(`Depart depot logged for ${rego} at ${formatTime12(nowHHMM)}.`);
   };
 
-  const handleCompleteSignOff = () => {
+  const handleCompleteSignOff = async () => {
     if (!selectedRun) return;
     const rego = truckById[selectedRun.truckId]?.rego || 'Truck';
     const drv = empById[selectedRun.driverId]?.name || 'Driver';
@@ -159,23 +213,49 @@ export default function YardKioskTab({
     const hasReturns = formReturns.length > 0;
     const finalRedelText = formatReturnsList(formReturns);
 
-    setRuns((prev) =>
-      prev.map((r) =>
-        r.id === selectedRun.id
-          ? {
-              ...r,
-              endTrip: formEndTime,
-              endTripSource: 'AUTO',
-              returns: formReturns,
-              redelStatus: hasReturns ? 'ISSUE' : 'CLEAN',
-              redelText: finalRedelText,
-              gearCheck: formGearCheck,
-              damage: formDamage,
-              signedOff: true,
-            }
-          : r
-      )
-    );
+    const payload = {
+      endTrip: formEndTime,
+      returns: formReturns,
+      redelStatus: hasReturns ? 'ISSUE' : 'CLEAN',
+      redelText: finalRedelText,
+      gearCheck: formGearCheck,
+      damage: formDamage,
+      force: Boolean(selectedRun.signedOff),
+    };
+
+    const res = await patchRunSignoff(selectedRun.id, payload);
+    if (res.apiHandled) {
+      if (!res.ok) {
+        showToast(res.error || 'Could not save sign-off. Try clicking Sync.');
+        return;
+      }
+      if (res.run) onAtomicRunUpdated(res.run);
+      if (res.alreadyUpdated) {
+        showToast(
+          `Truck ${rego} (${selectedRun.id}) was already signed off by ${res.updatedBy} at ${formatTime12(res.run?.endTrip)}! Screen updated.`
+        );
+        return;
+      }
+    } else {
+      setRuns((prev) =>
+        prev.map((r) =>
+          r.id === selectedRun.id
+            ? {
+                ...r,
+                endTrip: formEndTime,
+                endTripSource: 'AUTO',
+                signedOffBy: currentUser.name,
+                returns: formReturns,
+                redelStatus: hasReturns ? 'ISSUE' : 'CLEAN',
+                redelText: finalRedelText,
+                gearCheck: formGearCheck,
+                damage: formDamage,
+                signedOff: true,
+              }
+            : r
+        )
+      );
+    }
 
     if (formGearCheck !== 'ON BOARD') {
       addIssue({
@@ -292,8 +372,13 @@ export default function YardKioskTab({
                                 {p.emp.name}
                               </div>
                               <div className="text-[10.5px] font-bold text-slate-500">
-                                Truck {p.truckRego} · {p.wave}
+                                Truck {p.truckRego} · {p.wave} · <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
                               </div>
+                              {isHere && p.signedInBy && (
+                                <div className="text-[10px] font-semibold text-emerald-700">
+                                  Marked by {p.signedInBy}
+                                </div>
+                              )}
                             </div>
                           </div>
 
@@ -370,8 +455,13 @@ export default function YardKioskTab({
                                 {p.emp.name}
                               </div>
                               <div className="text-[10.5px] font-bold text-slate-500">
-                                Truck {p.truckRego} · {p.wave}
+                                Truck {p.truckRego} · {p.wave} · <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
                               </div>
+                              {isHere && p.signedInBy && (
+                                <div className="text-[10px] font-semibold text-emerald-700">
+                                  Marked by {p.signedInBy}
+                                </div>
+                              )}
                             </div>
                           </div>
 
@@ -454,7 +544,12 @@ export default function YardKioskTab({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="font-black text-sm text-slate-900">{rego}</span>
+                        <div>
+                          <span className="font-black text-sm text-slate-900">{rego}</span>
+                          <span className="ml-1.5 font-mono text-[9.5px] font-bold text-slate-400">
+                            {r.id}
+                          </span>
+                        </div>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                             r.signedOff
@@ -473,6 +568,9 @@ export default function YardKioskTab({
                       </div>
                       <div className="text-[11px] font-bold text-slate-700 mt-0.5 tabular-nums">
                         End Trip: {r.signedOff ? formatTime12(r.endTrip) : 'PENDING'}
+                        {r.signedOff && r.signedOffBy ? (
+                          <span className="font-semibold text-emerald-700"> · by {r.signedOffBy}</span>
+                        ) : null}
                       </div>
                     </button>
                   );

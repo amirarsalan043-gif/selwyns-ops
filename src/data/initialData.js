@@ -4,6 +4,7 @@ export const TRUCK_TYPES = ['6T', '8T', '10T'];
 export const TRUCK_STATUSES = ['Available', 'In Workshop', 'Eco Yard'];
 export const WAVE_TIMES = ['5:00AM', '5:30AM', '6:00AM', '6:30AM', '7:00AM', '7:30AM'];
 export const AVAILABILITY_STATUSES = ['Available', 'Standby', 'Sick / Off', 'Annual Leave', 'RDO'];
+export const TIME_OFF_REASONS = ['Requested Off', 'Annual Leave', 'Sick / Medical', 'RDO', 'Unpaid Leave'];
 export const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const RETURN_CODES = [
@@ -153,6 +154,24 @@ export function isWorkableAvailability(status) {
   return status === 'Available' || status === 'Standby';
 }
 
+export function findTimeOffForDate(employeeId, dateIso, timeOffRequests = []) {
+  if (!employeeId || !dateIso) return null;
+  return (
+    timeOffRequests.find(
+      (req) =>
+        req.employeeId === employeeId &&
+        req.startDate <= dateIso &&
+        (req.endDate || req.startDate) >= dateIso
+    ) || null
+  );
+}
+
+export function getEffectiveAvailability(emp, dateIso, timeOffRequests = []) {
+  const req = findTimeOffForDate(emp.id, dateIso, timeOffRequests);
+  if (req) return req.reason || 'Requested Off';
+  return emp.todayAvailability || 'Available';
+}
+
 export function getInitials(name = '') {
   return name
     .trim()
@@ -161,6 +180,15 @@ export function getInitials(name = '') {
     .join('')
     .slice(0, 2)
     .toUpperCase();
+}
+
+export function generateRunId(dateIso) {
+  const shortDate = (dateIso || getTodayIso()).replace(/-/g, '').slice(2); // e.g. 270101
+  const rand =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().slice(0, 6).toUpperCase()
+      : Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `RUN-${shortDate}-${rand}`;
 }
 
 /**
