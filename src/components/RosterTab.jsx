@@ -384,7 +384,7 @@ export default function RosterTab({
                           <option value="">-- Choose Driver --</option>
                           {driverOpts.map((e) => (
                             <option key={e.id} value={e.id}>
-                              {e.name} {e.phone ? `(${e.phone})` : ''}
+                              {e.name}
                             </option>
                           ))}
                         </select>
@@ -411,7 +411,7 @@ export default function RosterTab({
                           <option value="">-- Choose Offsider --</option>
                           {offsiderOpts.map((e) => (
                             <option key={e.id} value={e.id}>
-                              {e.name} {e.phone ? `(${e.phone})` : ''}
+                              {e.name}
                             </option>
                           ))}
                         </select>

@@ -1,6 +1,6 @@
 export const ROLES = ['Admin', 'Driver', 'Offsider', 'Eco Team'];
 
-export const TRUCK_TYPES = ['10T', 'Canta', 'Rigid', 'Van'];
+export const TRUCK_TYPES = ['6T', '8T', '10T'];
 export const TRUCK_STATUSES = ['Available', 'In Workshop', 'Eco Yard'];
 export const WAVE_TIMES = ['5:00AM', '5:30AM', '6:00AM', '6:30AM', '7:00AM', '7:30AM'];
 export const AVAILABILITY_STATUSES = ['Available', 'Standby', 'Sick / Off', 'Annual Leave', 'RDO'];
