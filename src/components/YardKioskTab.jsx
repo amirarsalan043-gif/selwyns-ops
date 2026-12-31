@@ -31,6 +31,8 @@ export default function YardKioskTab({
     new Date().toLocaleTimeString([], { hour12: false })
   );
   const [rollSearch, setRollSearch] = useState('');
+  const [activeHereKey, setActiveHereKey] = useState(null);
+  const [customHereTime, setCustomHereTime] = useState('');
 
   const empById = Object.fromEntries(employees.map((e) => [e.id, e]));
   const truckById = Object.fromEntries(trucks.map((t) => [t.id, t]));
@@ -107,11 +109,19 @@ export default function YardKioskTab({
   const offsidersHere = rollCallPeople.filter((p) => p.slot === 'offsider' && p.signedInTime).length;
   const offsidersTotal = rollCallPeople.filter((p) => p.slot === 'offsider').length;
 
-  const handleMarkHere = async (entry) => {
+  const openHerePrompt = (entry, e) => {
+    if (e) e.stopPropagation();
     const nowHHMM = new Date().toTimeString().slice(0, 5);
+    setActiveHereKey(entry.key);
+    setCustomHereTime(nowHHMM);
+  };
+
+  const handleMarkHere = async (entry, chosenTime) => {
+    const timeToSave = chosenTime || new Date().toTimeString().slice(0, 5);
+    setActiveHereKey(null);
     const res = await patchRunCheckin(entry.runId, {
       slot: entry.slot,
-      time: nowHHMM,
+      time: timeToSave,
       undo: false,
     });
 
@@ -128,7 +138,7 @@ export default function YardKioskTab({
         );
       } else {
         showToast(
-          `${entry.emp.name} (${entry.roleLabel}) marked Here at ${formatTime12(nowHHMM)}.`
+          `${entry.emp.name} (${entry.roleLabel}) marked Here at ${formatTime12(timeToSave)}.`
         );
       }
       return;
@@ -141,22 +151,22 @@ export default function YardKioskTab({
         if (entry.slot === 'driver') {
           return {
             ...r,
-            driverSignIn: nowHHMM,
+            driverSignIn: timeToSave,
             driverSignedInBy: currentUser.name,
-            signIn: nowHHMM,
+            signIn: timeToSave,
             signInSource: 'AUTO',
           };
         }
         return {
           ...r,
-          offsiderSignIn: nowHHMM,
+          offsiderSignIn: timeToSave,
           offsiderSignedInBy: currentUser.name,
-          signIn: r.driverSignIn || r.signIn || nowHHMM,
+          signIn: r.driverSignIn || r.signIn || timeToSave,
           signInSource: 'AUTO',
         };
       })
     );
-    showToast(`${entry.emp.name} (${entry.roleLabel}) marked Here at ${formatTime12(nowHHMM)}.`);
+    showToast(`${entry.emp.name} (${entry.roleLabel}) marked Here at ${formatTime12(timeToSave)}.`);
   };
 
   const handleUndoHere = async (entry, e) => {
@@ -349,66 +359,108 @@ export default function YardKioskTab({
                   <div className="space-y-2">
                     {driverRoll.map((p) => {
                       const isHere = Boolean(p.signedInTime);
+                      const isPromptOpen = activeHereKey === p.key;
                       return (
                         <div
                           key={p.key}
-                          onClick={() => !isHere && handleMarkHere(p)}
-                          className={`rounded-xl border-2 p-3 transition flex items-center justify-between gap-3 ${
+                          onClick={() => !isHere && !isPromptOpen && openHerePrompt(p)}
+                          className={`rounded-xl border-2 p-3 transition space-y-2.5 ${
                             isHere
                               ? 'border-emerald-300 bg-emerald-50/80'
+                              : isPromptOpen
+                              ? 'border-blue-600 bg-blue-50/50'
                               : 'border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 cursor-pointer'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
-                                isHere ? 'bg-emerald-600 text-white' : 'bg-[#0D254F] text-sky-300'
-                              }`}
-                            >
-                              {getInitials(p.emp.name)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-extrabold text-xs text-slate-900 truncate">
-                                {p.emp.name}
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
+                                  isHere ? 'bg-emerald-600 text-white' : 'bg-[#0D254F] text-sky-300'
+                                }`}
+                              >
+                                {getInitials(p.emp.name)}
                               </div>
-                              <div className="text-[10.5px] font-bold text-slate-500">
-                                Truck {p.truckRego} · {p.wave} · <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
-                              </div>
-                              {isHere && p.signedInBy && (
-                                <div className="text-[10px] font-semibold text-emerald-700">
-                                  Marked by {p.signedInBy}
+                              <div className="min-w-0">
+                                <div className="font-extrabold text-xs text-slate-900 truncate">
+                                  {p.emp.name}
                                 </div>
+                                <div className="text-[10.5px] font-bold text-slate-500">
+                                  Truck {p.truckRego} · {p.wave} · <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
+                                </div>
+                                {isHere && p.signedInBy && (
+                                  <div className="text-[10px] font-semibold text-emerald-700">
+                                    Marked by {p.signedInBy}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 text-right">
+                              {isHere ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full tabular-nums">
+                                    <CheckCircle2 className="w-3 h-3" /> {formatTime12(p.signedInTime)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleUndoHere(p, e)}
+                                    className="text-[10px] font-semibold text-slate-500 hover:text-red-600 inline-flex items-center gap-0.5 cursor-pointer"
+                                  >
+                                    <Undo2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ) : !isPromptOpen ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => openHerePrompt(p, e)}
+                                  className="px-3.5 py-1.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold cursor-pointer"
+                                >
+                                  Here ✓
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveHereKey(null);
+                                  }}
+                                  className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
                               )}
                             </div>
                           </div>
 
-                          <div className="shrink-0 text-right">
-                            {isHere ? (
-                              <div className="flex items-center gap-2">
-                                <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full tabular-nums">
-                                  <CheckCircle2 className="w-3 h-3" /> {formatTime12(p.signedInTime)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleUndoHere(p, e)}
-                                  className="text-[10px] font-semibold text-slate-500 hover:text-red-600 inline-flex items-center gap-0.5 cursor-pointer"
-                                >
-                                  <Undo2 className="w-3 h-3" />
-                                </button>
-                              </div>
-                            ) : (
+                          {isPromptOpen && !isHere && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="pt-2 border-t border-blue-200 flex flex-wrap items-center gap-2 text-xs"
+                            >
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleMarkHere(p);
-                                }}
-                                className="px-3.5 py-1.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold cursor-pointer"
+                                onClick={() => handleMarkHere(p)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
-                                Here ✓
+                                <Clock className="w-3.5 h-3.5" /> Now ({formatTime12(new Date().toTimeString().slice(0, 5))})
                               </button>
-                            )}
-                          </div>
+                              <span className="text-[11px] font-semibold text-slate-400">or</span>
+                              <input
+                                type="time"
+                                value={customHereTime}
+                                onChange={(e) => setCustomHereTime(e.target.value)}
+                                className="border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold bg-white tabular-nums"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleMarkHere(p, customHereTime)}
+                                className="px-3 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold cursor-pointer"
+                              >
+                                Save Time
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -432,66 +484,108 @@ export default function YardKioskTab({
                   <div className="space-y-2">
                     {offsiderRoll.map((p) => {
                       const isHere = Boolean(p.signedInTime);
+                      const isPromptOpen = activeHereKey === p.key;
                       return (
                         <div
                           key={p.key}
-                          onClick={() => !isHere && handleMarkHere(p)}
-                          className={`rounded-xl border-2 p-3 transition flex items-center justify-between gap-3 ${
+                          onClick={() => !isHere && !isPromptOpen && openHerePrompt(p)}
+                          className={`rounded-xl border-2 p-3 transition space-y-2.5 ${
                             isHere
                               ? 'border-emerald-300 bg-emerald-50/80'
+                              : isPromptOpen
+                              ? 'border-blue-600 bg-blue-50/50'
                               : 'border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 cursor-pointer'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
-                                isHere ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-white'
-                              }`}
-                            >
-                              {getInitials(p.emp.name)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-extrabold text-xs text-slate-900 truncate">
-                                {p.emp.name}
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
+                                  isHere ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-white'
+                                }`}
+                              >
+                                {getInitials(p.emp.name)}
                               </div>
-                              <div className="text-[10.5px] font-bold text-slate-500">
-                                Truck {p.truckRego} · {p.wave} · <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
-                              </div>
-                              {isHere && p.signedInBy && (
-                                <div className="text-[10px] font-semibold text-emerald-700">
-                                  Marked by {p.signedInBy}
+                              <div className="min-w-0">
+                                <div className="font-extrabold text-xs text-slate-900 truncate">
+                                  {p.emp.name}
                                 </div>
+                                <div className="text-[10.5px] font-bold text-slate-500">
+                                  Truck {p.truckRego} · {p.wave} · <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
+                                </div>
+                                {isHere && p.signedInBy && (
+                                  <div className="text-[10px] font-semibold text-emerald-700">
+                                    Marked by {p.signedInBy}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 text-right">
+                              {isHere ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full tabular-nums">
+                                    <CheckCircle2 className="w-3 h-3" /> {formatTime12(p.signedInTime)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleUndoHere(p, e)}
+                                    className="text-[10px] font-semibold text-slate-500 hover:text-red-600 inline-flex items-center gap-0.5 cursor-pointer"
+                                  >
+                                    <Undo2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ) : !isPromptOpen ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => openHerePrompt(p, e)}
+                                  className="px-3.5 py-1.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold cursor-pointer"
+                                >
+                                  Here ✓
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveHereKey(null);
+                                  }}
+                                  className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
                               )}
                             </div>
                           </div>
 
-                          <div className="shrink-0 text-right">
-                            {isHere ? (
-                              <div className="flex items-center gap-2">
-                                <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full tabular-nums">
-                                  <CheckCircle2 className="w-3 h-3" /> {formatTime12(p.signedInTime)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleUndoHere(p, e)}
-                                  className="text-[10px] font-semibold text-slate-500 hover:text-red-600 inline-flex items-center gap-0.5 cursor-pointer"
-                                >
-                                  <Undo2 className="w-3 h-3" />
-                                </button>
-                              </div>
-                            ) : (
+                          {isPromptOpen && !isHere && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="pt-2 border-t border-blue-200 flex flex-wrap items-center gap-2 text-xs"
+                            >
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleMarkHere(p);
-                                }}
-                                className="px-3.5 py-1.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold cursor-pointer"
+                                onClick={() => handleMarkHere(p)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
-                                Here ✓
+                                <Clock className="w-3.5 h-3.5" /> Now ({formatTime12(new Date().toTimeString().slice(0, 5))})
                               </button>
-                            )}
-                          </div>
+                              <span className="text-[11px] font-semibold text-slate-400">or</span>
+                              <input
+                                type="time"
+                                value={customHereTime}
+                                onChange={(e) => setCustomHereTime(e.target.value)}
+                                className="border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold bg-white tabular-nums"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleMarkHere(p, customHereTime)}
+                                className="px-3 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold cursor-pointer"
+                              >
+                                Save Time
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
