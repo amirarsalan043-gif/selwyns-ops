@@ -101,39 +101,41 @@ export default function App() {
   const [toast, setToast] = useState('');
 
   const saveTimerRef = useRef(null);
-  const dirtyRef = useRef(false);
+  const dirtyVersionRef = useRef(0);
+  const savedVersionRef = useRef(0);
+  const isDirty = () => dirtyVersionRef.current > savedVersionRef.current;
 
   // Wrapped setters so ONLY genuine local edits mark workspace dirty (never background server syncs!)
   const updateEmployees = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setEmployees(updater);
   }, []);
   const updateTrucks = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setTrucks(updater);
   }, []);
   const updateRuns = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setRuns(updater);
   }, []);
   const updateEcoPlan = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setEcoPlan(updater);
   }, []);
   const updateStandbyIds = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setStandbyIds(updater);
   }, []);
   const updateIssues = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setIssues(updater);
   }, []);
   const updateServiceBookings = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setServiceBookings(updater);
   }, []);
   const updateTimeOffRequests = useCallback((updater) => {
-    dirtyRef.current = true;
+    dirtyVersionRef.current += 1;
     setTimeOffRequests(updater);
   }, []);
 
@@ -217,14 +219,14 @@ export default function App() {
     if (!currentUser) return;
     const pollIfSafe = () => {
       if (document.visibilityState !== 'visible') return;
-      if (dirtyRef.current) return; // Never clobber an unsaved local edit in progress
+      if (isDirty()) return; // Never clobber an unsaved local edit in progress
       const activeTag = document.activeElement?.tagName;
       if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
       refreshFromServer(dateIso, { quiet: true });
     };
     const interval = setInterval(pollIfSafe, 5000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && !dirtyRef.current) {
+      if (document.visibilityState === 'visible' && !isDirty()) {
         refreshFromServer(dateIso, { quiet: true });
       }
     };
@@ -235,9 +237,10 @@ export default function App() {
     };
   }, [currentUser, dateIso, refreshFromServer]);
 
-  // Auto-save ONLY when local edits occurred (dirtyRef === true)
+  // Auto-save ONLY when local edits occurred
   useEffect(() => {
-    if (!hydrated || !currentUser || !dirtyRef.current) return;
+    if (!hydrated || !currentUser || !isDirty()) return;
+    const versionToSave = dirtyVersionRef.current;
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       saveWorkspace({
@@ -251,7 +254,9 @@ export default function App() {
         serviceBookings,
         timeOffRequests,
       }).then(({ source, error }) => {
-        dirtyRef.current = false;
+        if (!error && savedVersionRef.current < versionToSave) {
+          savedVersionRef.current = versionToSave;
+        }
         setStorageSource(source);
         setDbError(error || '');
         if (!error && employees.some((e) => e.newPassword)) {
@@ -283,13 +288,12 @@ export default function App() {
   const standby = {
     in: [...new Set([...rosterStandbyNames, ...availStandbyNames])],
     out: employees
-      .filter(
-        (e) =>
-          e.active &&
-          !isWorkableAvailability(
-            getEffectiveAvailability(e, dateIso, timeOffRequests)
-          )
-      )
+      .filter((e) => {
+        if (!e.active) return false;
+        const eff = getEffectiveAvailability(e, dateIso, timeOffRequests);
+        // Only explicit leave/sick/RDO/requested-off go into EOD OUT (not regular weekday off)
+        return !isWorkableAvailability(eff) && eff !== 'Day Off';
+      })
       .map((e) => e.name),
   };
 

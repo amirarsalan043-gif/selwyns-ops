@@ -14,6 +14,8 @@ import {
   isWorkableAvailability,
   findTimeOffForDate,
   getEffectiveAvailability,
+  getDayKeyFromIso,
+  isAvailableOnWeekday,
 } from '../data/initialData';
 
 const STATUS_STYLES = {
@@ -35,6 +37,7 @@ export default function EmployeeAvailabilityTab({
 }) {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [search, setSearch] = useState('');
+  const dayKey = getDayKeyFromIso(dateIso);
 
   const rosteredIds = new Set(
     runs.flatMap((r) => [r.driverId, r.offsiderId]).filter(Boolean)
@@ -68,16 +71,23 @@ export default function EmployeeAvailabilityTab({
   };
 
   const toggleWeekDay = (empId, day) => {
+    const emp = employees.find((e) => e.id === empId);
+    const nextVal = !emp?.weeklyAvail?.[day];
     setEmployees((prev) =>
       prev.map((e) =>
         e.id === empId
           ? {
               ...e,
-              weeklyAvail: { ...e.weeklyAvail, [day]: !e.weeklyAvail?.[day] },
+              weeklyAvail: { ...e.weeklyAvail, [day]: nextVal },
             }
           : e
       )
     );
+    if (emp) {
+      showToast(
+        `${emp.name} marked ${nextVal ? 'available' : 'unavailable'} on ${day}.`
+      );
+    }
   };
 
   const updateNote = (empId, note) => {
@@ -167,7 +177,8 @@ export default function EmployeeAvailabilityTab({
         <Info className="w-4 h-4 text-blue-700 shrink-0" />
         <span>
           <strong>Live Synced:</strong> Staff marked <strong>Sick / Off</strong>,{' '}
-          <strong>Annual Leave</strong>, or <strong>RDO</strong> are automatically removed from Roster dropdowns and shown under <strong>OUT</strong> on the EOD Report.
+          <strong>Annual Leave</strong>, <strong>RDO</strong>, or toggled <strong>OFF</strong> for{' '}
+          <strong>{dayKey}</strong> are automatically removed from Roster &amp; Standby counts and dropdowns.
         </span>
       </div>
 
@@ -221,6 +232,7 @@ export default function EmployeeAvailabilityTab({
               {filtered.map((emp) => {
                 const isRostered = rosteredIds.has(emp.id);
                 const dateOff = findTimeOffForDate(emp.id, dateIso, timeOffRequests);
+                const availToday = isAvailableOnWeekday(emp, dateIso);
                 return (
                   <tr key={emp.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
@@ -253,19 +265,26 @@ export default function EmployeeAvailabilityTab({
                           </span>
                         </div>
                       ) : (
-                        <select
-                          value={emp.todayAvailability}
-                          onChange={(e) => updateStatus(emp.id, e.target.value)}
-                          className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
-                            STATUS_STYLES[emp.todayAvailability] || 'bg-white border-slate-200'
-                          }`}
-                        >
-                          {AVAILABILITY_STATUSES.map((st) => (
-                            <option key={st} value={st} className="bg-white text-slate-900">
-                              {st}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="inline-flex flex-col gap-1">
+                          <select
+                            value={emp.todayAvailability}
+                            onChange={(e) => updateStatus(emp.id, e.target.value)}
+                            className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                              STATUS_STYLES[emp.todayAvailability] || 'bg-white border-slate-200'
+                            }`}
+                          >
+                            {AVAILABILITY_STATUSES.map((st) => (
+                              <option key={st} value={st} className="bg-white text-slate-900">
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                          {!availToday && (
+                            <span className="text-[10px] font-bold text-red-600">
+                              Off on {dayKey} (hidden from Roster)
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
 
@@ -273,15 +292,17 @@ export default function EmployeeAvailabilityTab({
                       <div className="flex items-center justify-center gap-1">
                         {WEEK_DAYS.map((day) => {
                           const on = Boolean(emp.weeklyAvail?.[day]);
+                          const isSelectedDay = day === dayKey;
                           return (
                             <button
                               key={day}
                               onClick={() => toggleWeekDay(emp.id, day)}
+                              title={isSelectedDay ? `${day} (Selected roster date)` : day}
                               className={`w-9 py-1 rounded-lg text-[10.5px] font-bold transition cursor-pointer ${
                                 on
                                   ? 'bg-[#0D254F] text-white'
                                   : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                              }`}
+                              } ${isSelectedDay ? 'ring-2 ring-sky-400 ring-offset-1' : ''}`}
                             >
                               {day}
                             </button>

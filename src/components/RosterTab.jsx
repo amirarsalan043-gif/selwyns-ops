@@ -21,6 +21,7 @@ import {
   WAVE_TIMES,
   isWorkableAvailability,
   getEffectiveAvailability,
+  getDayKeyFromIso,
   formatWhatsAppMention,
   formatWhatsAppDigits,
   generateRunId,
@@ -94,13 +95,25 @@ export default function RosterTab({
     (t) => !usedTruckIds.has(t.id)
   ).length;
 
-  // Excludes anyone marked Sick/Leave/RDO OR scheduled Requested Off for this specific dateIso!
+  const dayKey = getDayKeyFromIso(dateIso);
+
+  // Excludes anyone marked Sick/Leave/RDO, scheduled Requested Off, OR toggled OFF for this weekday!
   const workableStaffPool = employees.filter(
     (e) =>
       e.active &&
       isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests))
   );
   const freeStaffPool = workableStaffPool.filter((e) => !usedPersonIds.has(e.id));
+
+  // Standby Crew lookup: all active employees who have availability on this date,
+  // with Standby-status employees sorted to the top
+  const standbyLookupPool = [...freeStaffPool].sort((a, b) => {
+    const aStandby = getEffectiveAvailability(a, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
+    const bStandby = getEffectiveAvailability(b, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
+    if (aStandby !== bStandby) return aStandby - bStandby;
+    return a.name.localeCompare(b.name);
+  });
+
   const freeEcoTrucksPool = ecoTrucksPool.filter((t) => !usedTruckIds.has(t.id));
 
   const getTruckOptionsForRun = (currentTruckId) => {
@@ -420,7 +433,7 @@ export default function RosterTab({
             {freeStaffPool.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
-            {standbyMembers.length} standby · Off hidden
+            {standbyMembers.length} standby · {dayKey} avail
           </div>
         </div>
 
@@ -830,7 +843,7 @@ export default function RosterTab({
                     </span>
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    Generates private Standby DMs &amp; EOD Standby (IN).
+                    Lookup from employees available on <strong>{dayKey}</strong> ({standbyLookupPool.length} free).
                   </p>
                 </div>
               </div>
@@ -848,18 +861,27 @@ export default function RosterTab({
               <SearchableSelect
                 value=""
                 onChange={(val) => addStandbyMember(val)}
-                placeholder="Add employee to Standby..."
+                placeholder={
+                  standbyLookupPool.length > 0
+                    ? `Search available employees (${standbyLookupPool.length})...`
+                    : `No available employees left for ${dayKey}`
+                }
                 searchPlaceholder="Search employee name..."
-                options={freeStaffPool.map((e) => ({
-                  value: e.id,
-                  label: e.name,
-                  sublabel: e.role,
-                }))}
+                options={standbyLookupPool.map((e) => {
+                  const status = getEffectiveAvailability(e, dateIso, timeOffRequests);
+                  return {
+                    value: e.id,
+                    label: e.name,
+                    sublabel: `${e.role} · ${status}`,
+                  };
+                })}
               />
 
               {standbyMembers.length === 0 ? (
                 <div className="text-xs text-slate-400">
-                  No staff assigned to Standby for {dateLabel} yet.
+                  {standbyLookupPool.length > 0
+                    ? `No staff assigned to Standby for ${dateLabel} yet.`
+                    : `No unassigned employees have availability set for ${dayKey}. Update weekly days in Employee Availability if needed.`}
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">

@@ -166,10 +166,29 @@ export function findTimeOffForDate(employeeId, dateIso, timeOffRequests = []) {
   );
 }
 
+export function getDayKeyFromIso(iso) {
+  if (!iso) return 'Mon';
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  // JS getDay(): 0=Sun, 1=Mon ... 6=Sat
+  const map = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return map[dt.getDay()] || 'Mon';
+}
+
+export function isAvailableOnWeekday(emp, dateIso) {
+  if (!emp?.weeklyAvail || typeof emp.weeklyAvail !== 'object') return true;
+  if (Object.keys(emp.weeklyAvail).length === 0) return true;
+  const dayKey = getDayKeyFromIso(dateIso);
+  return Boolean(emp.weeklyAvail[dayKey]);
+}
+
 export function getEffectiveAvailability(emp, dateIso, timeOffRequests = []) {
   const req = findTimeOffForDate(emp.id, dateIso, timeOffRequests);
   if (req) return req.reason || 'Requested Off';
-  return emp.todayAvailability || 'Available';
+  const status = emp.todayAvailability || 'Available';
+  if (!isWorkableAvailability(status)) return status;
+  if (!isAvailableOnWeekday(emp, dateIso)) return 'Day Off';
+  return status;
 }
 
 export function getInitials(name = '') {
