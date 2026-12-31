@@ -27,6 +27,7 @@ import {
   getEffectiveAvailability,
   getInitials,
   getTodayIso,
+  getTomorrowIso,
   formatIsoDateLong,
 } from './data/initialData';
 import {
@@ -78,7 +79,14 @@ const PAGE_META = {
 const DEFAULT_ECO_PLAN = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' };
 
 export default function App() {
-  const [dateIso, setDateIso] = useState(getTodayIso());
+  const todayIso = getTodayIso();
+  const tomorrowIso = getTomorrowIso();
+  // Roster defaults to Tomorrow (built the afternoon before); Sign-In & EOD default to Today
+  const [rosterDateIso, setRosterDateIso] = useState(tomorrowIso);
+  const [opsDateIso, setOpsDateIso] = useState(todayIso);
+  const [dateContext, setDateContext] = useState('roster'); // 'roster' | 'ops'
+  const dateIso = dateContext === 'roster' ? rosterDateIso : opsDateIso;
+
   const [employees, setEmployees] = useState(INITIAL_EMPLOYEES);
   const [trucks, setTrucks] = useState(INITIAL_TRUCKS);
   const [runs, setRuns] = useState(INITIAL_RUNS);
@@ -104,6 +112,59 @@ export default function App() {
   const dirtyVersionRef = useRef(0);
   const savedVersionRef = useRef(0);
   const isDirty = () => dirtyVersionRef.current > savedVersionRef.current;
+
+  const flushPendingSave = useCallback(async () => {
+    if (!hydrated || !currentUser || !isDirty()) return;
+    clearTimeout(saveTimerRef.current);
+    const versionToSave = dirtyVersionRef.current;
+    const { source, error } = await saveWorkspace({
+      dateIso,
+      employees,
+      trucks,
+      runs,
+      ecoPlan,
+      standbyIds,
+      issues,
+      serviceBookings,
+      timeOffRequests,
+    });
+    if (!error && savedVersionRef.current < versionToSave) {
+      savedVersionRef.current = versionToSave;
+    }
+    setStorageSource(source);
+    setDbError(error || '');
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, issues, serviceBookings, timeOffRequests]);
+
+  const setActiveDateIso = useCallback(
+    async (nextIso) => {
+      if (!nextIso || nextIso === dateIso) return;
+      await flushPendingSave();
+      if (dateContext === 'roster') {
+        setRosterDateIso(nextIso);
+      } else {
+        setOpsDateIso(nextIso);
+      }
+    },
+    [dateIso, dateContext, flushPendingSave]
+  );
+
+  const handleSelectTab = useCallback(
+    async (tabId) => {
+      const nextContext =
+        tabId === 'roster'
+          ? 'roster'
+          : tabId === 'kiosk' || tabId === 'eod'
+          ? 'ops'
+          : dateContext;
+      const nextDate = nextContext === 'roster' ? rosterDateIso : opsDateIso;
+      if (nextDate !== dateIso) {
+        await flushPendingSave();
+      }
+      setDateContext(nextContext);
+      setActiveTab(tabId);
+    },
+    [dateContext, rosterDateIso, opsDateIso, dateIso, flushPendingSave]
+  );
 
   // Wrapped setters so ONLY genuine local edits mark workspace dirty (never background server syncs!)
   const updateEmployees = useCallback((updater) => {
@@ -469,7 +530,7 @@ export default function App() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => handleSelectTab(item.id)}
                       className={`w-full px-3 py-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-between transition cursor-pointer ${
                         active
                           ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-950/40'
@@ -569,7 +630,7 @@ export default function App() {
                   <button
                     key={item.id}
                     onClick={() => {
-                      setActiveTab(item.id);
+                      handleSelectTab(item.id);
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2.5 ${
@@ -623,12 +684,37 @@ export default function App() {
                 <span className="hidden sm:inline">Sync</span>
               </button>
 
+              <div className="hidden md:inline-flex items-center bg-slate-100 border border-slate-200 rounded-full p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setActiveDateIso(todayIso)}
+                  className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+                    dateIso === todayIso
+                      ? 'bg-[#0D254F] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveDateIso(tomorrowIso)}
+                  className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+                    dateIso === tomorrowIso
+                      ? 'bg-[#0D254F] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Tomorrow
+                </button>
+              </div>
+
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
                 <Calendar className="w-3.5 h-3.5 text-blue-700" />
                 <input
                   type="date"
                   value={dateIso}
-                  onChange={(e) => setDateIso(e.target.value)}
+                  onChange={(e) => setActiveDateIso(e.target.value)}
                   className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
                 />
               </div>
@@ -656,7 +742,7 @@ export default function App() {
               trucks={trucks}
               standby={standby}
               timeOffRequests={timeOffRequests}
-              onGoToStaff={() => setActiveTab('staff')}
+              onGoToStaff={() => handleSelectTab('staff')}
               showToast={showToast}
             />
           )}

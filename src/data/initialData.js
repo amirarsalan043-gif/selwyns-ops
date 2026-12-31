@@ -115,6 +115,15 @@ export function getTodayIso() {
   return `${y}-${m}-${day}`;
 }
 
+export function getTomorrowIso() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function formatIsoDateLong(iso) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-').map(Number);
