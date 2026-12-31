@@ -35,8 +35,8 @@ export default function LoginScreen({
       const cleanFirst = firstName.trim();
       const cleanSurname = surname.trim();
       const cleanUser = username.trim().toLowerCase();
-      if (!cleanFirst || !cleanSurname || !cleanUser) {
-        setError('Please enter your Name, Surname, and Username.');
+      if (!cleanFirst || !cleanUser) {
+        setError('Please enter your Name and Username.');
         return;
       }
       if (password.trim().length < 4) {
@@ -194,11 +194,10 @@ export default function LoginScreen({
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Surname
+                        Surname <span className="font-normal text-slate-400">(optional)</span>
                       </label>
                       <input
                         type="text"
-                        required
                         value={surname}
                         onChange={(e) => setSurname(e.target.value)}
                         placeholder="Last name"

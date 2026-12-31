@@ -230,10 +230,9 @@ export default function StaffFleetTab({
             />
             <input
               type="text"
-              required
               value={surname}
               onChange={(e) => setSurname(e.target.value)}
-              placeholder="Surname"
+              placeholder="Surname (optional)"
               className="sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold outline-none focus:border-blue-600"
             />
             <input
