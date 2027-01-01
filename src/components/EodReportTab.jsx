@@ -398,11 +398,18 @@ export default function EodReportTab({
         className="bg-white border-2 border-[#0D254F] rounded-2xl overflow-hidden shadow-xs"
       >
         <div className="grid grid-cols-1 md:grid-cols-12 bg-[#0D254F] text-white border-b-2 border-[#0D254F]">
-          <div className="md:col-span-6 p-4">
-            <div className="text-[10px] font-extrabold tracking-widest text-sky-300">
-              SELWYNS TRANSPORT · END OF DAY OPERATIONS REPORT
+          <div className="md:col-span-6 p-4 flex items-center gap-3.5">
+            <img
+              src="/selwyns-icon.png"
+              alt="Selwyns Transport"
+              className="w-11 h-11 rounded-xl border border-white/20 shadow-xs object-cover shrink-0"
+            />
+            <div>
+              <div className="text-[10px] font-extrabold tracking-widest text-sky-300">
+                SELWYNS TRANSPORT · END OF DAY OPERATIONS REPORT
+              </div>
+              <div className="text-xl font-black mt-0.5">{dateLabel}</div>
             </div>
-            <div className="text-xl font-black mt-0.5">{dateLabel}</div>
           </div>
           <div className="md:col-span-2 p-4 border-t md:border-t-0 md:border-l border-white/15 flex flex-col items-center justify-center">
             <div className="text-[10px] text-blue-200 font-bold">STOPS / RETURNS</div>

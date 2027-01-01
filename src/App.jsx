@@ -516,9 +516,11 @@ export default function App() {
       {/* LEFT SIDEBAR — SELWYNS DARK BLUE */}
       <aside className="no-print hidden lg:flex lg:w-64 xl:w-68 bg-[#0A1D3B] text-blue-100/80 flex-col shrink-0 border-r border-blue-950 sticky top-0 h-screen">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-white/10">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 border border-blue-400/40 text-white font-black text-base flex items-center justify-center shadow-md">
-            S
-          </div>
+          <img
+            src="/selwyns-icon.png"
+            alt="Selwyns Transport"
+            className="w-9 h-9 rounded-xl border border-blue-400/30 shadow-md object-cover shrink-0"
+          />
           <div>
             <div className="text-white font-black text-sm tracking-wider">SELWYNS</div>
             <div className="text-[10.5px] text-blue-200/70">Transport Admin</div>
@@ -622,7 +624,14 @@ export default function App() {
           />
           <div className="relative w-72 max-w-[85vw] bg-[#0A1D3B] text-blue-100 flex flex-col h-full z-10 p-4">
             <div className="flex items-center justify-between pb-4 border-b border-white/10">
-              <span className="font-black text-white tracking-wider">SELWYNS TRANSPORT</span>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/selwyns-icon.png"
+                  alt="Selwyns Transport"
+                  className="w-8 h-8 rounded-lg border border-blue-400/30 object-cover shrink-0"
+                />
+                <span className="font-black text-white tracking-wider">SELWYNS TRANSPORT</span>
+              </div>
               <button
                 onClick={() => setMobileMenuOpen(false)}
                 className="p-1.5 rounded-lg bg-white/10 text-white"

@@ -54,10 +54,12 @@ export default function LoginScreen({ onAuthenticated }) {
           />
 
           <div className="relative z-10">
-            <div className="inline-flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-700 border border-blue-400/40 text-white font-black text-xl flex items-center justify-center shadow-lg shadow-blue-950/40">
-                S
-              </div>
+            <div className="inline-flex items-center gap-3.5">
+              <img
+                src="/selwyns-icon.png"
+                alt="Selwyns Transport"
+                className="w-12 h-12 rounded-2xl border border-blue-400/35 shadow-lg shadow-blue-950/40 object-cover shrink-0"
+              />
               <div>
                 <div className="font-black text-lg tracking-wider">SELWYNS TRANSPORT</div>
                 <div className="text-xs text-blue-200/80">Operations &amp; Fleet Admin Suite</div>
