@@ -428,8 +428,16 @@ export default function App() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#07142B] flex items-center justify-center text-white text-sm font-bold">
-        Loading Selwyns Ops...
+      <div className="min-h-screen bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 flex flex-col items-center justify-center gap-5">
+        <img
+          src="/selwyns-icon.png?v=2"
+          alt="Selwyns Transport"
+          className="w-16 h-16 rounded-2xl ring-1 ring-white/15 shadow-2xl shadow-black/30 animate-pulse"
+        />
+        <div className="flex items-center gap-2.5 text-blue-100/80 text-[13px] font-medium">
+          <RefreshCw className="w-4 h-4 animate-spin text-sky-300" />
+          Loading Selwyns Ops…
+        </div>
       </div>
     );
   }
@@ -439,8 +447,10 @@ export default function App() {
       <>
         <LoginScreen onAuthenticated={handleAuthenticated} />
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 bg-[#0B1F3A] text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-blue-800/70 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+          <div className="fixed bottom-6 right-6 z-50 bg-navy-900/95 backdrop-blur text-white text-[12.5px] font-medium pl-3 pr-4 py-3 rounded-xl shadow-pop ring-1 ring-white/10 flex items-center gap-2.5 max-w-sm animate-toast-in">
+            <span className="w-6 h-6 rounded-full bg-emerald-400/15 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+            </span>
             {toast}
           </div>
         )}
@@ -458,7 +468,7 @@ export default function App() {
 
   const navGroups = [
     {
-      label: 'DAILY OPERATIONS',
+      label: 'Daily Operations',
       items: [
         { id: 'roster', label: 'Roster & WhatsApp', icon: ClipboardList },
         {
@@ -468,41 +478,41 @@ export default function App() {
           badge: pendingSignOffs > 0 ? `${pendingSignOffs}` : runs.length > 0 ? '✓' : null,
           badgeStyle:
             pendingSignOffs > 0
-              ? 'bg-red-500/20 text-red-200 border border-red-400/30'
-              : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30',
+              ? 'bg-red-500/20 text-red-200'
+              : 'bg-emerald-500/20 text-emerald-200',
         },
         {
           id: 'eod',
           label: 'EOD Report & Issues',
           icon: FileSpreadsheet,
           badge: openIssuesCount > 0 ? `${openIssuesCount}` : null,
-          badgeStyle: 'bg-sky-400/20 text-sky-200 border border-sky-400/30',
+          badgeStyle: 'bg-sky-400/20 text-sky-200',
         },
       ],
     },
     {
-      label: 'TEAM & FLEET',
+      label: 'Team & Fleet',
       items: [
         {
           id: 'availability',
           label: 'Employee Availability',
           icon: CalendarCheck,
           badge: outStaffCount > 0 ? `${outStaffCount} out` : null,
-          badgeStyle: 'bg-red-500/20 text-red-200 border border-red-400/30',
+          badgeStyle: 'bg-red-500/20 text-red-200',
         },
         {
           id: 'requestedOff',
           label: 'Requested Off',
           icon: CalendarOff,
           badge: offOnSelectedDateCount > 0 ? `${offOnSelectedDateCount}` : null,
-          badgeStyle: 'bg-red-500/20 text-red-200 border border-red-400/30',
+          badgeStyle: 'bg-red-500/20 text-red-200',
         },
         {
           id: 'service',
           label: 'Truck Service & Mechanic',
           icon: Wrench,
           badge: workshopCount > 0 ? `${workshopCount} in` : null,
-          badgeStyle: 'bg-sky-400/20 text-sky-200 border border-sky-400/30',
+          badgeStyle: 'bg-sky-400/20 text-sky-200',
         },
         { id: 'staff', label: 'Staff, Fleet & Admins', icon: Users },
       ],
@@ -511,107 +521,134 @@ export default function App() {
 
   const meta = PAGE_META[activeTab] || PAGE_META.roster;
 
+  const initials = getInitials(currentUser.name);
+  const syncOk = storageSource === 'cloudflare-d1' && !dbError;
+
+  const renderNavItem = (item, { onNavigate } = {}) => {
+    const Icon = item.icon;
+    const active = activeTab === item.id;
+    return (
+      <button
+        key={item.id}
+        onClick={() => {
+          handleSelectTab(item.id);
+          onNavigate?.();
+        }}
+        className={`group relative w-full pl-3 pr-2.5 py-2 rounded-lg text-[13px] flex items-center justify-between gap-2 cursor-pointer ${
+          active
+            ? 'bg-white/[0.09] text-white font-semibold'
+            : 'text-blue-100/65 font-medium hover:bg-white/[0.05] hover:text-white'
+        }`}
+      >
+        {active && (
+          <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-sky-400" />
+        )}
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span
+            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition ${
+              active
+                ? 'bg-sky-400/15 text-sky-300'
+                : 'text-blue-200/55 group-hover:text-blue-100'
+            }`}
+          >
+            <Icon className="w-[15px] h-[15px]" />
+          </span>
+          <span className="truncate">{item.label}</span>
+        </span>
+        {item.badge && (
+          <span
+            className={`text-[10px] font-semibold tabular-nums px-1.5 min-w-[20px] h-5 inline-flex items-center justify-center rounded-md ${item.badgeStyle}`}
+          >
+            {item.badge}
+          </span>
+        )}
+      </button>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-[#F4F7FB] flex">
+    <div className="min-h-screen app-canvas flex">
       {/* LEFT SIDEBAR — SELWYNS DARK BLUE */}
-      <aside className="no-print hidden lg:flex lg:w-64 xl:w-68 bg-[#0A1D3B] text-blue-100/80 flex-col shrink-0 border-r border-blue-950 sticky top-0 h-screen">
-        <div className="h-16 px-5 flex items-center gap-3 border-b border-white/10">
+      <aside className="no-print hidden lg:flex lg:w-[264px] bg-gradient-to-b from-navy-950 via-navy-900 to-navy-900 text-blue-100/80 flex-col shrink-0 sticky top-0 h-screen border-r border-white/[0.04]">
+        <div className="h-[68px] px-5 flex items-center gap-3">
           <img
             src="/selwyns-icon.png?v=2"
             alt="Selwyns Transport"
-            className="w-9 h-9 rounded-xl border border-blue-400/30 shadow-md object-cover shrink-0"
+            className="w-10 h-10 rounded-xl object-cover shrink-0 ring-1 ring-white/15 shadow-lg shadow-black/20"
           />
-          <div>
-            <div className="text-white font-black text-sm tracking-wider">SELWYNS</div>
-            <div className="text-[10.5px] text-blue-200/70">Transport Admin</div>
+          <div className="min-w-0">
+            <div className="text-white font-extrabold text-[15px] tracking-tight leading-tight">
+              Selwyns
+            </div>
+            <div className="text-[11px] text-blue-200/55 font-medium leading-tight mt-0.5">
+              Transport Operations
+            </div>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
+        <div className="mx-5 h-px bg-gradient-to-r from-white/0 via-white/10 to-white/0" />
+
+        <nav className="flex-1 overflow-y-auto scroll-dark px-3 py-5 space-y-6">
           {navGroups.map((group) => (
             <div key={group.label}>
-              <div className="px-3 mb-2 text-[10px] font-bold tracking-widest text-blue-300/50 uppercase">
+              <div className="px-3 mb-1.5 text-[10px] font-semibold tracking-[0.14em] text-blue-300/40 uppercase">
                 {group.label}
               </div>
-              <div className="space-y-1">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleSelectTab(item.id)}
-                      className={`w-full px-3 py-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-between transition cursor-pointer ${
-                        active
-                          ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-950/40'
-                          : 'text-blue-100/75 hover:bg-white/6 hover:text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        {item.label}
-                      </span>
-                      {item.badge && (
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            active ? 'bg-white/20 text-white' : item.badgeStyle
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              <div className="space-y-0.5">{group.items.map((item) => renderNavItem(item))}</div>
             </div>
           ))}
-        </div>
+        </nav>
 
-        {/* Storage Status + Admin Profile + Sign Out (No destructive Clear button) */}
-        <div className="p-3.5 border-t border-white/10 space-y-2.5">
+        {/* Storage Status + Admin Profile + Sign Out */}
+        <div className="p-3 space-y-2">
           <div
-            className="px-2.5 py-1.5 rounded-lg bg-white/5 text-[10.5px] font-semibold flex items-center gap-1.5 text-blue-200/80"
+            className="px-3 py-2 rounded-lg text-[11px] font-medium flex items-center gap-2 text-blue-200/70"
             title={dbError || undefined}
           >
-            {storageSource === 'cloudflare-d1' && !dbError ? (
+            {syncOk ? (
               <>
-                <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                Cloudflare D1 Synced
+                <span className="relative flex w-2 h-2 shrink-0">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
+                  <span className="relative inline-flex w-2 h-2 rounded-full bg-emerald-400" />
+                </span>
+                <Cloud className="w-3.5 h-3.5 text-blue-200/50 shrink-0" />
+                Cloud synced
               </>
             ) : dbError ? (
               <>
-                <Database className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                <span className="truncate text-red-300">D1: {dbError}</span>
+                <span className="w-2 h-2 rounded-full bg-red-400 shrink-0" />
+                <Database className="w-3.5 h-3.5 text-red-300/70 shrink-0" />
+                <span className="truncate text-red-300">Sync error: {dbError}</span>
               </>
             ) : (
               <>
-                <Database className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                Local Mode
+                <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
+                <Database className="w-3.5 h-3.5 text-blue-200/50 shrink-0" />
+                Local mode
               </>
             )}
           </div>
 
-          <div className="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
-              {getInitials(currentUser.name)}
+          <div className="rounded-xl bg-white/[0.05] ring-1 ring-white/[0.07] p-2.5 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 text-white font-bold text-xs flex items-center justify-center shrink-0 ring-1 ring-white/20">
+              {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-extrabold text-white truncate">
+              <div className="text-[12.5px] font-semibold text-white truncate leading-tight">
                 {currentUser.name}
               </div>
-              <div className="text-[10.5px] text-sky-300 font-semibold flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3" /> Admin
+              <div className="text-[10.5px] text-sky-300/80 font-medium flex items-center gap-1 mt-0.5">
+                <ShieldCheck className="w-3 h-3" /> Administrator
               </div>
             </div>
+            <button
+              onClick={handleLogout}
+              title="Sign out"
+              className="w-8 h-8 rounded-lg text-blue-200/60 hover:text-red-200 hover:bg-red-500/15 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
-
-          <button
-            onClick={handleLogout}
-            className="w-full py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-200 border border-red-400/25 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
-          </button>
         </div>
       </aside>
 
@@ -619,132 +656,141 @@ export default function App() {
       {mobileMenuOpen && (
         <div className="no-print fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-sm animate-fade-in"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] bg-[#0A1D3B] text-blue-100 flex flex-col h-full z-10 p-4">
-            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+          <div className="relative w-72 max-w-[85vw] bg-gradient-to-b from-navy-950 to-navy-900 text-blue-100 flex flex-col h-full z-10 shadow-2xl animate-fade-in">
+            <div className="h-[68px] px-4 flex items-center justify-between border-b border-white/[0.07]">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/selwyns-icon.png?v=2"
                   alt="Selwyns Transport"
-                  className="w-8 h-8 rounded-lg border border-blue-400/30 object-cover shrink-0"
+                  className="w-9 h-9 rounded-xl object-cover shrink-0 ring-1 ring-white/15"
                 />
-                <span className="font-black text-white tracking-wider">SELWYNS TRANSPORT</span>
+                <div>
+                  <div className="font-extrabold text-white text-sm tracking-tight leading-tight">Selwyns</div>
+                  <div className="text-[10.5px] text-blue-200/55 leading-tight">Transport Operations</div>
+                </div>
               </div>
               <button
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg bg-white/10 text-white"
+                className="w-8 h-8 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 py-4 space-y-1">
-              {navGroups.flatMap((g) => g.items).map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      handleSelectTab(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2.5 ${
-                      active ? 'bg-blue-600 text-white font-bold' : 'text-blue-100/80'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" /> {item.label}
-                  </button>
-                );
-              })}
+            <nav className="flex-1 overflow-y-auto scroll-dark px-3 py-4 space-y-5">
+              {navGroups.map((group) => (
+                <div key={group.label}>
+                  <div className="px-3 mb-1.5 text-[10px] font-semibold tracking-[0.14em] text-blue-300/40 uppercase">
+                    {group.label}
+                  </div>
+                  <div className="space-y-0.5">
+                    {group.items.map((item) =>
+                      renderNavItem(item, { onNavigate: () => setMobileMenuOpen(false) })
+                    )}
+                  </div>
+                </div>
+              ))}
+            </nav>
+            <div className="p-3 border-t border-white/[0.07]">
+              <button
+                onClick={handleLogout}
+                className="w-full py-2.5 rounded-lg bg-white/[0.06] hover:bg-red-500/15 text-blue-100 hover:text-red-200 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" /> Sign out ({currentUser.name})
+              </button>
             </div>
-            <button
-              onClick={handleLogout}
-              className="w-full py-2.5 rounded-xl bg-red-500/20 text-red-200 font-bold text-xs flex items-center justify-center gap-2"
-            >
-              <LogOut className="w-4 h-4" /> Sign Out ({currentUser.name})
-            </button>
           </div>
         </div>
       )}
 
       {/* MAIN CONTENT SHELL */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="no-print bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
-          <div className="px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="no-print bg-white/80 backdrop-blur-xl border-b border-slate-200/70 sticky top-0 z-30">
+          <div className="px-5 sm:px-8 h-[68px] flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-xl border border-slate-200 bg-white text-slate-700"
+                className="lg:hidden w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-700 flex items-center justify-center cursor-pointer hover:bg-slate-50"
               >
-                <Menu className="w-5 h-5" />
+                <Menu className="w-[18px] h-[18px]" />
               </button>
               <div className="min-w-0">
-                <h1 className="text-base font-extrabold text-slate-900 tracking-tight truncate">
+                <h1 className="text-[17px] font-bold text-slate-900 tracking-tight truncate leading-tight">
                   {meta.title}
                 </h1>
-                <p className="text-xs text-slate-500 truncate hidden sm:block">
+                <p className="text-[12.5px] text-slate-500 truncate hidden sm:block mt-0.5">
                   {meta.subtitle}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {/* Date control: Today / Tomorrow + picker */}
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/80 ring-1 ring-slate-200/80">
+                <div className="hidden md:inline-flex items-center text-[11.5px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setActiveDateIso(todayIso)}
+                    className={`px-2.5 h-7 rounded-lg cursor-pointer ${
+                      dateIso === todayIso
+                        ? 'bg-white text-navy-800 shadow-sm ring-1 ring-slate-200'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDateIso(tomorrowIso)}
+                    className={`px-2.5 h-7 rounded-lg cursor-pointer ${
+                      dateIso === tomorrowIso
+                        ? 'bg-white text-navy-800 shadow-sm ring-1 ring-slate-200'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    Tomorrow
+                  </button>
+                  <span className="w-px h-4 bg-slate-300/70 mx-1" />
+                </div>
+                <label className="inline-flex items-center gap-1.5 px-2 h-7 rounded-lg hover:bg-white/70 cursor-pointer">
+                  <Calendar className="w-3.5 h-3.5 text-blue-700" />
+                  <input
+                    type="date"
+                    value={dateIso}
+                    onChange={(e) => setActiveDateIso(e.target.value)}
+                    className="bg-transparent text-[12px] font-semibold text-slate-800 outline-none cursor-pointer focus:shadow-none"
+                  />
+                </label>
+              </div>
+
               <button
                 onClick={() => refreshFromServer(dateIso, { quiet: false })}
                 disabled={syncing}
                 title="Sync latest changes from Cloudflare D1"
-                className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"
+                className="relative h-9 px-3 rounded-xl bg-white hover:bg-slate-50 ring-1 ring-slate-200/90 text-[12px] font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-card"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-blue-700 ${syncing ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Sync</span>
+                <span
+                  className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-white ${
+                    syncOk ? 'bg-emerald-500' : dbError ? 'bg-red-500' : 'bg-sky-500'
+                  }`}
+                />
               </button>
 
-              <div className="hidden md:inline-flex items-center bg-slate-100 border border-slate-200 rounded-full p-0.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setActiveDateIso(todayIso)}
-                  className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
-                    dateIso === todayIso
-                      ? 'bg-[#0D254F] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveDateIso(tomorrowIso)}
-                  className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
-                    dateIso === tomorrowIso
-                      ? 'bg-[#0D254F] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Tomorrow
-                </button>
+              <div
+                className="hidden sm:flex w-9 h-9 rounded-xl bg-gradient-to-br from-navy-700 to-navy-900 text-white font-bold text-[11px] items-center justify-center ring-1 ring-navy-900/10 shadow-card"
+                title={currentUser.name}
+              >
+                {initials}
               </div>
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
-                <Calendar className="w-3.5 h-3.5 text-blue-700" />
-                <input
-                  type="date"
-                  value={dateIso}
-                  onChange={(e) => setActiveDateIso(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
-                />
-              </div>
-
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900">
-                <span className="w-2 h-2 rounded-full bg-blue-600" />
-                {currentUser.name}
-              </span>
             </div>
           </div>
         </header>
 
-        <main className="p-5 sm:p-8 max-w-[1440px] w-full mx-auto flex-1">
+        <main key={activeTab} className="px-5 py-6 sm:px-8 sm:py-8 max-w-[1440px] w-full mx-auto flex-1 animate-fade-in">
           {activeTab === 'roster' && (
             <RosterTab
               dateIso={dateIso}
@@ -840,8 +886,10 @@ export default function App() {
       </div>
 
       {toast && (
-        <div className="no-print fixed bottom-6 right-6 z-50 bg-[#0A1D3B] text-white text-xs font-semibold px-4 py-3.5 rounded-2xl shadow-2xl border border-blue-800 flex items-center gap-2.5 max-w-sm">
-          <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+        <div className="no-print fixed bottom-6 right-6 z-50 bg-navy-900/95 backdrop-blur text-white text-[12.5px] font-medium pl-3 pr-4 py-3 rounded-xl shadow-pop ring-1 ring-white/10 flex items-center gap-2.5 max-w-sm animate-toast-in">
+          <span className="w-6 h-6 rounded-full bg-emerald-400/15 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+          </span>
           <span>{toast}</span>
         </div>
       )}

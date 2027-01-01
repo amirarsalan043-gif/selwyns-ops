@@ -298,27 +298,29 @@ export default function YardKioskTab({
   return (
     <div className="space-y-6">
       {/* SECTION 1: MORNING SIGN-IN — INDIVIDUAL ROLL CALL (DRIVER & OFFSIDER SEPARATELY) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
-        <div className="bg-[#0D254F] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
+        <div className="bg-gradient-to-r from-navy-900 via-navy-800 to-navy-700 text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="font-extrabold text-sm tracking-wide flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-sky-300" />
-              MORNING SIGN-IN — CLICK NAME TO MARK &ldquo;HERE&rdquo;
+            <div className="font-bold text-sm tracking-tight flex items-center gap-2">
+              <span className="w-7 h-7 rounded-lg bg-white/10 ring-1 ring-white/15 flex items-center justify-center">
+                <UserCheck className="w-4 h-4 text-sky-300" />
+              </span>
+              Morning Sign-In — Click Name to Mark &ldquo;Here&rdquo;
             </div>
-            <div className="text-[11px] text-blue-200/80 mt-0.5">
+            <div className="text-[11.5px] text-blue-100/70 mt-1">
               Drivers &amp; Offsiders sign in individually — clicking their name records the exact arrival time automatically.
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <span className="text-xs font-bold px-3 py-1 rounded-full bg-white/10 text-sky-200">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/10 ring-1 ring-white/15 text-sky-200 tabular-nums">
               {hereCount} / {rollCallPeople.length} Here
             </span>
-            <div className="text-right">
-              <div className="text-lg font-black text-sky-300 tabular-nums leading-none">
+            <div className="text-right bg-white/[0.07] ring-1 ring-white/10 rounded-xl px-3.5 py-1.5">
+              <div className="text-base font-bold text-sky-300 tabular-nums leading-none">
                 {clock}
               </div>
-              <div className="text-[10px] text-blue-200/70 mt-0.5">{dateLabel}</div>
+              <div className="text-[10px] text-blue-200/70 mt-1">{dateLabel}</div>
             </div>
           </div>
         </div>
@@ -344,12 +346,12 @@ export default function YardKioskTab({
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* DRIVERS COLUMN */}
-              <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-blue-950">
+              <div className="bg-slate-50/70 border border-slate-200/70 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between px-1 pb-1">
+                  <span className="text-[11.5px] font-bold uppercase tracking-[0.08em] text-navy-800">
                     Drivers
                   </span>
-                  <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-2.5 py-0.5 rounded-full">
+                  <span className="text-[11px] font-semibold text-blue-800 bg-blue-50 ring-1 ring-inset ring-blue-200 px-2.5 py-0.5 rounded-full tabular-nums">
                     {driversHere} / {driversTotal} Here
                   </span>
                 </div>
@@ -364,12 +366,12 @@ export default function YardKioskTab({
                         <div
                           key={p.key}
                           onClick={() => !isHere && !isPromptOpen && openHerePrompt(p)}
-                          className={`rounded-xl border-2 p-3 transition space-y-2.5 ${
+                          className={`rounded-xl border p-3 transition space-y-2.5 ${
                             isHere
-                              ? 'border-emerald-300 bg-emerald-50/80'
+                              ? 'border-emerald-200 bg-emerald-50/70 ring-1 ring-emerald-200/60'
                               : isPromptOpen
-                              ? 'border-blue-600 bg-blue-50/50'
-                              : 'border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 cursor-pointer'
+                              ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/15'
+                              : 'border-slate-200/80 bg-white shadow-card hover:border-blue-400 hover:shadow-card-hover cursor-pointer'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-3">
@@ -414,7 +416,7 @@ export default function YardKioskTab({
                                 <button
                                   type="button"
                                   onClick={(e) => openHerePrompt(p, e)}
-                                  className="px-3.5 py-1.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold cursor-pointer"
+                                  className="px-3.5 py-1.5 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold cursor-pointer"
                                 >
                                   Here ✓
                                 </button>
@@ -436,7 +438,7 @@ export default function YardKioskTab({
                           {isPromptOpen && !isHere && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="pt-2 border-t border-blue-200 flex flex-wrap items-center gap-2 text-xs"
+                              className="pt-2.5 border-t border-blue-200/80 flex flex-wrap items-center gap-2 text-xs animate-pop-in"
                             >
                               <button
                                 type="button"
@@ -455,7 +457,7 @@ export default function YardKioskTab({
                               <button
                                 type="button"
                                 onClick={() => handleMarkHere(p, customHereTime)}
-                                className="px-3 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold cursor-pointer"
                               >
                                 Save Time
                               </button>
@@ -469,12 +471,12 @@ export default function YardKioskTab({
               </div>
 
               {/* OFFSIDERS COLUMN */}
-              <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+              <div className="bg-slate-50/70 border border-slate-200/70 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between px-1 pb-1">
+                  <span className="text-[11.5px] font-bold uppercase tracking-[0.08em] text-slate-700">
                     Offsiders
                   </span>
-                  <span className="text-[11px] font-bold text-slate-700 bg-slate-200 px-2.5 py-0.5 rounded-full">
+                  <span className="text-[11px] font-semibold text-slate-700 bg-white ring-1 ring-inset ring-slate-200 px-2.5 py-0.5 rounded-full tabular-nums">
                     {offsidersHere} / {offsidersTotal} Here
                   </span>
                 </div>
@@ -489,12 +491,12 @@ export default function YardKioskTab({
                         <div
                           key={p.key}
                           onClick={() => !isHere && !isPromptOpen && openHerePrompt(p)}
-                          className={`rounded-xl border-2 p-3 transition space-y-2.5 ${
+                          className={`rounded-xl border p-3 transition space-y-2.5 ${
                             isHere
-                              ? 'border-emerald-300 bg-emerald-50/80'
+                              ? 'border-emerald-200 bg-emerald-50/70 ring-1 ring-emerald-200/60'
                               : isPromptOpen
-                              ? 'border-blue-600 bg-blue-50/50'
-                              : 'border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 cursor-pointer'
+                              ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/15'
+                              : 'border-slate-200/80 bg-white shadow-card hover:border-blue-400 hover:shadow-card-hover cursor-pointer'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-3">
@@ -539,7 +541,7 @@ export default function YardKioskTab({
                                 <button
                                   type="button"
                                   onClick={(e) => openHerePrompt(p, e)}
-                                  className="px-3.5 py-1.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold cursor-pointer"
+                                  className="px-3.5 py-1.5 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold cursor-pointer"
                                 >
                                   Here ✓
                                 </button>
@@ -561,7 +563,7 @@ export default function YardKioskTab({
                           {isPromptOpen && !isHere && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="pt-2 border-t border-blue-200 flex flex-wrap items-center gap-2 text-xs"
+                              className="pt-2.5 border-t border-blue-200/80 flex flex-wrap items-center gap-2 text-xs animate-pop-in"
                             >
                               <button
                                 type="button"
@@ -580,7 +582,7 @@ export default function YardKioskTab({
                               <button
                                 type="button"
                                 onClick={() => handleMarkHere(p, customHereTime)}
-                                className="px-3 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold cursor-pointer"
                               >
                                 Save Time
                               </button>
@@ -600,7 +602,7 @@ export default function YardKioskTab({
       {/* SECTION 2: END-OF-DAY SIGN-OFF — TOGETHER PER TRUCK */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Select Truck for EOD Sign-Off */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
             <div>
               <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
@@ -629,12 +631,12 @@ export default function YardKioskTab({
                     <button
                       key={r.id}
                       onClick={() => setSelectedRunId(r.id)}
-                      className={`text-left p-3.5 rounded-xl border-2 transition cursor-pointer ${
+                      className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
                         isSel
-                          ? 'border-blue-600 bg-blue-50'
+                          ? 'border-blue-500 bg-blue-50/60 ring-2 ring-blue-500/15 shadow-card'
                           : !r.signedOff
-                          ? 'border-red-200 bg-red-50/40 hover:border-red-300'
-                          : 'border-slate-200 bg-white hover:border-blue-300'
+                          ? 'border-red-200/80 bg-red-50/35 hover:border-red-300 hover:shadow-card'
+                          : 'border-slate-200/80 bg-white hover:border-blue-300 hover:shadow-card'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1 mb-1">
@@ -675,10 +677,10 @@ export default function YardKioskTab({
         </div>
 
         {/* Right: Truck Sign-Off & Multiple Returns Form */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col">
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden flex flex-col">
           {selectedRun ? (
             <>
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="p-4 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-bold text-slate-900 text-base">
                     {truckById[selectedRun.truckId]?.rego || 'Truck'} —{' '}
@@ -778,7 +780,7 @@ export default function YardKioskTab({
 
                   <button
                     onClick={handleCompleteSignOff}
-                    className="w-full py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
+                    className="w-full py-3 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
                   >
                     <CheckCircle2 className="w-4 h-4 text-sky-300" />
                     Complete Truck Sign-Off &amp; Update EOD Report

@@ -106,46 +106,46 @@ export default function RequestedOffTab({
     <div className="space-y-6">
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Off on Selected Date
             </span>
-            <span className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 ring-1 ring-inset ring-red-100 flex items-center justify-center">
               <UserX className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-red-600 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-red-600 mt-3 tabular-nums">
             {offOnSelectedDate.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5 truncate">{dateLabel}</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Upcoming Time Off
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <Calendar className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
             {upcomingList.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Scheduled from today onwards</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Total Logged Records
             </span>
-            <span className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200/80 flex items-center justify-center">
               <CalendarOff className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
             {timeOffRequests.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Synced with Cloudflare D1</div>
@@ -153,7 +153,7 @@ export default function RequestedOffTab({
       </div>
 
       {/* Auto-Block Info Banner */}
-      <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-950 flex items-center gap-2.5">
+      <div className="bg-blue-50/60 border border-blue-200/70 rounded-xl px-4 py-3 text-[12.5px] text-blue-950 flex items-center gap-2.5">
         <Info className="w-4 h-4 text-blue-700 shrink-0" />
         <span>
           <strong>Automatic Roster Protection:</strong> Whenever you schedule an employee off for a specific date (or date range) below, they will <strong>automatically be blocked from the Roster dropdowns</strong> and shown as <strong>OUT</strong> whenever you pick that date.
@@ -161,7 +161,7 @@ export default function RequestedOffTab({
       </div>
 
       {/* Add Requested Off Form */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-visible">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-visible">
         <div className="p-5 border-b border-slate-100">
           <h2 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
             <CalendarOff className="w-4 h-4 text-blue-700" />
@@ -246,7 +246,7 @@ export default function RequestedOffTab({
           <div className="md:col-span-1">
             <button
               type="submit"
-              className="w-full py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
               title="Add Requested Off"
             >
               <Plus className="w-4 h-4 text-sky-300" /> Add
@@ -256,7 +256,7 @@ export default function RequestedOffTab({
       </div>
 
       {/* Scheduled Time-Off Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
@@ -298,7 +298,7 @@ export default function RequestedOffTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                   <th className="py-3 px-4">Employee</th>
                   <th className="py-3 px-3">Date(s) Off</th>
                   <th className="py-3 px-3">Reason</th>

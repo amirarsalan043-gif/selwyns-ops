@@ -106,7 +106,7 @@ export default function ReturnsBuilder({ items = [], onChange, compact = false }
           <button
             type="button"
             onClick={handleAdd}
-            className="px-2.5 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white font-bold inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold inline-flex items-center justify-center shrink-0 cursor-pointer"
             title="Add return item"
           >
             <Plus className="w-3.5 h-3.5 text-sky-300" />

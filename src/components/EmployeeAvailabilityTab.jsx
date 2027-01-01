@@ -111,61 +111,61 @@ export default function EmployeeAvailabilityTab({
     <div className="space-y-6">
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Available Today
             </span>
-            <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-100 flex items-center justify-center">
               <UserCheck className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-emerald-600 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-emerald-600 mt-3 tabular-nums">
             {availCount}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Ready for shift</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Standby Pool
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <Clock className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-blue-700 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-blue-700 mt-3 tabular-nums">
             {standbyCount}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Backup cover (EOD IN)</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Out / Leave
             </span>
-            <span className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 ring-1 ring-inset ring-red-100 flex items-center justify-center">
               <UserX className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-red-600 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-red-600 mt-3 tabular-nums">
             {outCount}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Blocked from Roster</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Rostered Today
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <CalendarCheck className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
             {rosteredIds.size}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Assigned to trucks</div>
@@ -173,7 +173,7 @@ export default function EmployeeAvailabilityTab({
       </div>
 
       {/* Info Banner */}
-      <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-950 flex items-center gap-2.5">
+      <div className="bg-blue-50/60 border border-blue-200/70 rounded-xl px-4 py-3 text-[12.5px] text-blue-950 flex items-center gap-2.5">
         <Info className="w-4 h-4 text-blue-700 shrink-0" />
         <span>
           <strong>Live Synced:</strong> Staff marked <strong>Sick / Off</strong>,{' '}
@@ -183,7 +183,7 @@ export default function EmployeeAvailabilityTab({
       </div>
 
       {/* Availability Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
@@ -197,8 +197,8 @@ export default function EmployeeAvailabilityTab({
                 onClick={() => setFilterStatus(pill.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   filterStatus === pill.id
-                    ? 'bg-[#0D254F] text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-navy-800 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
                 }`}
               >
                 {pill.label}
@@ -221,7 +221,7 @@ export default function EmployeeAvailabilityTab({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+              <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                 <th className="py-3 px-4">Employee</th>
                 <th className="py-3 px-3">Today ({dateLabel.split(',')[0]})</th>
                 <th className="py-3 px-3 text-center">Weekly Workdays</th>
@@ -300,8 +300,8 @@ export default function EmployeeAvailabilityTab({
                               title={isSelectedDay ? `${day} (Selected roster date)` : day}
                               className={`w-9 py-1 rounded-lg text-[10.5px] font-bold transition cursor-pointer ${
                                 on
-                                  ? 'bg-[#0D254F] text-white'
-                                  : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                                  ? 'bg-navy-800 text-white shadow-2xs'
+                                  : 'bg-slate-100 text-slate-400 hover:bg-slate-200/80'
                               } ${isSelectedDay ? 'ring-2 ring-sky-400 ring-offset-1' : ''}`}
                             >
                               {day}

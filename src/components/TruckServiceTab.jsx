@@ -115,16 +115,16 @@ export default function TruckServiceTab({
     <div className="space-y-6">
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               In Workshop
             </span>
-            <span className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 ring-1 ring-inset ring-red-100 flex items-center justify-center">
               <Wrench className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-red-600 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-red-600 mt-3 tabular-nums">
             {inWorkshopTrucks.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
@@ -132,46 +132,46 @@ export default function TruckServiceTab({
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Service Due Soon
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <AlertTriangle className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-blue-800 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-blue-800 mt-3 tabular-nums">
             {dueSoonTrucks.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Within 1,500 km</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Active Bookings
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <Calendar className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
             {scheduledBookings.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Scheduled &amp; in progress</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Est. Open Maintenance
             </span>
-            <span className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200/80 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
             A${activeCostSum.toLocaleString()}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">Upcoming jobs</div>
@@ -179,7 +179,7 @@ export default function TruckServiceTab({
       </div>
 
       {/* Mechanic Schedule */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
@@ -193,7 +193,7 @@ export default function TruckServiceTab({
           <button
             onClick={() => setShowForm((v) => !v)}
             disabled={trucks.length === 0}
-            className="px-3.5 py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-4 h-4 text-sky-300" /> Book Mechanic
           </button>
@@ -281,7 +281,7 @@ export default function TruckServiceTab({
             <div className="md:col-span-2">
               <button
                 type="submit"
-                className="w-full py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold cursor-pointer"
+                className="w-full py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold cursor-pointer"
               >
                 Save Booking
               </button>
@@ -297,7 +297,7 @@ export default function TruckServiceTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                   <th className="py-3 px-4">Truck</th>
                   <th className="py-3 px-3">Date</th>
                   <th className="py-3 px-3">Mechanic &amp; Job</th>
@@ -355,7 +355,7 @@ export default function TruckServiceTab({
       </div>
 
       {/* Fleet Service Tracker */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-5 border-b border-slate-100">
           <h2 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
             <Truck className="w-4 h-4 text-blue-700" />
@@ -371,7 +371,7 @@ export default function TruckServiceTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                   <th className="py-3 px-4">Truck</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Odometer (km)</th>

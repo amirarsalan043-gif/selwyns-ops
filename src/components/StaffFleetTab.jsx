@@ -207,7 +207,7 @@ export default function StaffFleetTab({
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       {/* LEFT: EMPLOYEES (Name, Surname, Mobile Number, Role, Availability) */}
-      <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between gap-3">
           <div>
             <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-base">
@@ -296,7 +296,7 @@ export default function StaffFleetTab({
 
             <button
               type="submit"
-              className="sm:col-span-2 bg-[#0D254F] hover:bg-[#13356E] text-white font-bold rounded-xl px-3 py-2 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="sm:col-span-2 bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold rounded-xl px-3 py-2 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-4 h-4 text-sky-300" /> Add
             </button>
@@ -305,7 +305,7 @@ export default function StaffFleetTab({
 
         <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+            <thead className="sticky top-0 backdrop-blur-sm bg-slate-50/95 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 z-10">
               <tr>
                 <th className="py-3 px-4">Name &amp; Surname</th>
                 <th className="py-3 px-3">Mobile Number</th>
@@ -443,7 +443,7 @@ export default function StaffFleetTab({
       </div>
 
       {/* RIGHT: FLEET (6T, 8T, 10T ONLY) */}
-      <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-5 border-b border-slate-100">
           <h2 className="font-extrabold text-slate-900 flex items-center gap-2 text-base">
             <Truck className="w-4 h-4 text-blue-700" />
@@ -484,7 +484,7 @@ export default function StaffFleetTab({
           />
           <button
             type="submit"
-            className="col-span-2 bg-[#0D254F] hover:bg-[#13356E] text-white font-bold rounded-xl py-2 inline-flex items-center justify-center cursor-pointer"
+            className="col-span-2 bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold rounded-xl py-2 inline-flex items-center justify-center cursor-pointer"
             title="Add truck"
           >
             <Plus className="w-4 h-4 text-sky-300" />
@@ -498,7 +498,7 @@ export default function StaffFleetTab({
         ) : (
           <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase tracking-wider text-slate-400">
+              <thead className="sticky top-0 backdrop-blur-sm bg-slate-50/95 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 z-10">
                 <tr>
                   <th className="py-3 px-4">Truck</th>
                   <th className="py-3 px-3">Size</th>

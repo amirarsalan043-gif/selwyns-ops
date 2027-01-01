@@ -415,16 +415,16 @@ export default function RosterTab({
     <div className="space-y-6">
       {/* Stat Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Active Runs
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <Truck className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
             {runs.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
@@ -432,16 +432,16 @@ export default function RosterTab({
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Trucks Free
             </span>
-            <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-100 flex items-center justify-center">
               <Lock className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-emerald-600 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-emerald-600 mt-3 tabular-nums">
             {unassignedTrucksCount}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
@@ -449,16 +449,16 @@ export default function RosterTab({
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               Staff Free
             </span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100 flex items-center justify-center">
               <Users className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-blue-700 mt-2 tabular-nums">
+          <div className="text-[28px] leading-none font-bold tracking-tight text-blue-700 mt-3 tabular-nums">
             {freeStaffPool.length}
           </div>
           <div className="text-xs text-slate-500 mt-0.5">
@@ -466,16 +466,16 @@ export default function RosterTab({
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               WhatsApp Mode
             </span>
-            <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-100 flex items-center justify-center">
               <MessageSquare className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">$0 / mo</div>
+          <div className="text-[28px] leading-none font-bold tracking-tight text-slate-900 mt-3">$0 / mo</div>
           <div className="text-xs text-slate-500 mt-0.5">
             Main · Eco Chat · Standby DM
           </div>
@@ -499,7 +499,7 @@ export default function RosterTab({
               </div>
               <button
                 onClick={addNewRun}
-                className="px-3.5 py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                className="px-3.5 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4 text-sky-300" /> Add Truck Run
               </button>
@@ -519,7 +519,7 @@ export default function RosterTab({
                 </p>
                 <button
                   onClick={onGoToStaff}
-                  className="px-4 py-2.5 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
                 >
                   Go to Staff &amp; Fleet <ArrowRight className="w-4 h-4 text-sky-300" />
                 </button>
@@ -537,7 +537,7 @@ export default function RosterTab({
                 </p>
                 <button
                   onClick={addNewRun}
-                  className="px-4 py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 text-sky-300" /> Add First Truck Run
                 </button>
@@ -552,7 +552,7 @@ export default function RosterTab({
                   return (
                     <div
                       key={r.id}
-                      className="bg-white rounded-2xl border border-slate-200/80 p-4 hover:border-blue-300/80 transition"
+                      className="bg-white rounded-2xl border border-slate-200/70 shadow-card p-4 hover:shadow-card-hover hover:border-slate-300/80 transition"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 mb-3 border-b border-slate-100">
                         <div className="flex flex-wrap items-center gap-2">
@@ -612,7 +612,7 @@ export default function RosterTab({
 
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
                         <div className="md:col-span-4 space-y-1.5">
-                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                          <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                             Driver
                           </label>
                           <SearchableSelect
@@ -638,7 +638,7 @@ export default function RosterTab({
                         </div>
 
                         <div className="md:col-span-4 space-y-1.5">
-                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                          <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                             Offsider
                           </label>
                           <SearchableSelect
@@ -655,7 +655,7 @@ export default function RosterTab({
                         </div>
 
                         <div className="md:col-span-4 space-y-1.5">
-                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                          <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                             Area &amp; Stops
                           </label>
                           <div className="relative">
@@ -667,10 +667,10 @@ export default function RosterTab({
                               onChange={(e) =>
                                 updateRun(r.id, 'area', e.target.value.toUpperCase())
                               }
-                              className={`w-full pl-8 pr-2.5 py-2 rounded-xl border font-bold outline-none focus:border-blue-600 ${
+                              className={`w-full pl-8 pr-2.5 h-9 rounded-lg border font-bold outline-none focus:border-blue-600 ${
                                 r.adhoc
                                   ? 'bg-blue-50 border-blue-300 text-blue-950'
-                                  : 'bg-slate-50/70 border-slate-200 focus:bg-white text-slate-900'
+                                  : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
                               }`}
                             />
                           </div>
@@ -706,7 +706,7 @@ export default function RosterTab({
           </div>
 
           {/* 2. ECO TEAM SECTION (FLEXIBLE MULTIPLE STAFF + MULTIPLE TRUCKS) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
             <div className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center">
@@ -743,7 +743,7 @@ export default function RosterTab({
                 <button
                   type="button"
                   onClick={() => setChatTab('eco')}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                  className="px-2.5 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
                 >
                   <MessageSquare className="w-3 h-3 text-sky-300" /> Preview Eco Chat
                 </button>
@@ -754,7 +754,7 @@ export default function RosterTab({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Eco Members Picker */}
                 <div className="space-y-2">
-                  <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                     Eco Team Members ({ecoMembers.length})
                   </label>
                   <SearchableSelect
@@ -796,7 +796,7 @@ export default function RosterTab({
 
                 {/* Eco Trucks Picker */}
                 <div className="space-y-2">
-                  <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                     Assigned Eco Trucks ({ecoTrucks.length})
                   </label>
                   <SearchableSelect
@@ -840,7 +840,7 @@ export default function RosterTab({
               </div>
 
               <div>
-                <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1">
                   Eco Shift Notes (Optional — shown in Eco Chat)
                 </label>
                 <input
@@ -858,7 +858,7 @@ export default function RosterTab({
         {/* RIGHT COLUMN: STANDBY CARD ON TOP + 3-TAB WHATSAPP MESSAGES CARD */}
         <div className="xl:col-span-5 space-y-5">
           {/* STANDBY CREW CARD (SHOWS SELECTED STANDBY + ALL AVAILABLE EMPLOYEES TO PICK) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
             <div className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <span className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center">
@@ -880,7 +880,7 @@ export default function RosterTab({
               <button
                 type="button"
                 onClick={() => setChatTab('standby')}
-                className="px-2.5 py-1.5 rounded-lg bg-[#0D254F] hover:bg-[#13356E] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                className="px-2.5 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
               >
                 <Send className="w-3 h-3 text-sky-300" /> Standby DMs
               </button>
@@ -889,7 +889,7 @@ export default function RosterTab({
             <div className="p-4 space-y-3.5">
               {/* Selected Standby Chips (shown in EOD Report & Standby DMs) */}
               <div className="space-y-1.5">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                   Selected for Standby ({standbyMembers.length})
                 </div>
                 {standbyMembers.length === 0 ? (
@@ -943,7 +943,7 @@ export default function RosterTab({
               {/* All Available Unrostered Employees (Click to Select for Standby) */}
               <div className="pt-3 border-t border-slate-100 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                     Available on {dayKey} ({unselectedAvailableForStandby.length})
                   </span>
                 </div>
@@ -991,7 +991,7 @@ export default function RosterTab({
           </div>
 
           {/* 3-TAB WHATSAPP MESSAGES PANEL (MAIN GROUP | ECO CHAT | STANDBY DM) */}
-          <div className="xl:sticky xl:top-24 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          <div className="xl:sticky xl:top-24 bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
           <div className="p-4 border-b border-slate-100 space-y-3">
             <div>
               <h3 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
@@ -1004,13 +1004,13 @@ export default function RosterTab({
             </div>
 
             {/* 3-Tab Switcher */}
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[11.5px] font-bold">
+            <div className="grid grid-cols-3 gap-1 bg-slate-100/90 ring-1 ring-slate-200/70 p-1 rounded-xl text-[11.5px] font-semibold">
               <button
                 type="button"
                 onClick={() => setChatTab('main')}
                 className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
                   chatTab === 'main'
-                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    ? 'bg-navy-800 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1029,7 +1029,7 @@ export default function RosterTab({
                 onClick={() => setChatTab('eco')}
                 className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
                   chatTab === 'eco'
-                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    ? 'bg-navy-800 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1048,7 +1048,7 @@ export default function RosterTab({
                 onClick={() => setChatTab('standby')}
                 className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
                   chatTab === 'standby'
-                    ? 'bg-[#0D254F] text-white shadow-xs'
+                    ? 'bg-navy-800 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1229,7 +1229,7 @@ export default function RosterTab({
                   <>
                     {/* Editable Standby Message Note */}
                     <div>
-                      <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1">
                         Standby Instruction Note
                       </label>
                       <input
@@ -1291,7 +1291,7 @@ export default function RosterTab({
                           href={standbyWaUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="py-3 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                          className="py-3 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
                         >
                           <Send className="w-3.5 h-3.5 text-sky-300" />
                           Open WhatsApp DM

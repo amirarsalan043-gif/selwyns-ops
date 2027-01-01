@@ -237,7 +237,7 @@ export default function EodReportTab({
           <button
             onClick={() => handleDownloadPdf(false)}
             disabled={exportingPdf}
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-[#0D254F] hover:bg-[#13356E] text-white inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <FileDown className="w-4 h-4 text-sky-300" />
             {exportingPdf ? 'Building PDF...' : 'Download EOD PDF'}
@@ -246,7 +246,7 @@ export default function EodReportTab({
       </div>
 
       {/* ADMIN ISSUE HANDLER LOG */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
@@ -266,7 +266,7 @@ export default function EodReportTab({
           </div>
           <button
             onClick={() => setShowNewIssue((v) => !v)}
-            className="no-print px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white inline-flex items-center gap-1.5 cursor-pointer"
+            className="no-print px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 shadow-sm shadow-red-900/15 text-white inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Log Issue ({currentUser.name})
           </button>
@@ -328,7 +328,7 @@ export default function EodReportTab({
             <div className="md:col-span-1 flex items-end">
               <button
                 type="submit"
-                className="w-full py-2 rounded-xl bg-[#0D254F] hover:bg-[#13356E] text-white font-bold cursor-pointer"
+                className="w-full py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white font-bold cursor-pointer"
               >
                 Save
               </button>
@@ -344,7 +344,7 @@ export default function EodReportTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-[10.5px] uppercase text-slate-400">
+                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                   <th className="py-2.5 px-4">Truck</th>
                   <th className="py-2.5 px-3">Category</th>
                   <th className="py-2.5 px-3">Issue &amp; Notes</th>
