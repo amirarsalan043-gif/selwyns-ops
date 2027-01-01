@@ -79,6 +79,7 @@ const PAGE_META = {
 };
 
 const DEFAULT_ECO_PLAN = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' };
+const DEFAULT_ROSTER_META = { locked: false, savedBy: '', savedAt: '' };
 
 export default function App() {
   const todayIso = getTodayIso();
@@ -94,6 +95,10 @@ export default function App() {
   const [runs, setRuns] = useState(INITIAL_RUNS);
   const [ecoPlan, setEcoPlan] = useState(DEFAULT_ECO_PLAN);
   const [standbyIds, setStandbyIds] = useState([]);
+  const [rosterMeta, setRosterMeta] = useState(DEFAULT_ROSTER_META);
+  const [rosterEditing, setRosterEditing] = useState(false);
+  const [rosterDirty, setRosterDirty] = useState(false);
+  const [savingRoster, setSavingRoster] = useState(false);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
   const [timeOffRequests, setTimeOffRequests] = useState([]);
@@ -126,6 +131,7 @@ export default function App() {
       runs,
       ecoPlan,
       standbyIds,
+      rosterMeta,
       issues,
       serviceBookings,
       timeOffRequests,
@@ -135,11 +141,19 @@ export default function App() {
     }
     setStorageSource(source);
     setDbError(error || '');
-  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, issues, serviceBookings, timeOffRequests]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, rosterMeta, issues, serviceBookings, timeOffRequests]);
 
   const setActiveDateIso = useCallback(
     async (nextIso) => {
       if (!nextIso || nextIso === dateIso) return;
+      if (rosterDirty) {
+        const proceed = window.confirm(
+          'You have unsaved Roster changes. Click OK to discard them, or Cancel to stay and click Save & Lock Roster.'
+        );
+        if (!proceed) return;
+        setRosterDirty(false);
+        setRosterEditing(false);
+      }
       await flushPendingSave();
       if (dateContext === 'roster') {
         setRosterDateIso(nextIso);
@@ -147,7 +161,7 @@ export default function App() {
         setOpsDateIso(nextIso);
       }
     },
-    [dateIso, dateContext, flushPendingSave]
+    [dateIso, dateContext, flushPendingSave, rosterDirty]
   );
 
   const handleSelectTab = useCallback(
@@ -160,13 +174,35 @@ export default function App() {
           : dateContext;
       const nextDate = nextContext === 'roster' ? rosterDateIso : opsDateIso;
       if (nextDate !== dateIso) {
+        if (rosterDirty) {
+          const proceed = window.confirm(
+            'You have unsaved Roster changes. Click OK to discard them, or Cancel to stay and click Save & Lock Roster.'
+          );
+          if (!proceed) return;
+          setRosterDirty(false);
+          setRosterEditing(false);
+        }
         await flushPendingSave();
       }
       setDateContext(nextContext);
       setActiveTab(tabId);
     },
-    [dateContext, rosterDateIso, opsDateIso, dateIso, flushPendingSave]
+    [dateContext, rosterDateIso, opsDateIso, dateIso, flushPendingSave, rosterDirty]
   );
+
+  // Roster-specific setters: hold edits in draft until user explicitly clicks "Save & Lock Roster"
+  const updateRosterRuns = useCallback((updater) => {
+    setRosterDirty(true);
+    setRuns(updater);
+  }, []);
+  const updateRosterEcoPlan = useCallback((updater) => {
+    setRosterDirty(true);
+    setEcoPlan(updater);
+  }, []);
+  const updateRosterStandbyIds = useCallback((updater) => {
+    setRosterDirty(true);
+    setStandbyIds(updater);
+  }, []);
 
   // Wrapped setters so ONLY genuine local edits mark workspace dirty (never background server syncs!)
   const updateEmployees = useCallback((updater) => {
@@ -249,6 +285,11 @@ export default function App() {
               : DEFAULT_ECO_PLAN
           );
           setStandbyIds(Array.isArray(data.standbyIds) ? data.standbyIds : []);
+          setRosterMeta(
+            data.rosterMeta && typeof data.rosterMeta === 'object'
+              ? { ...DEFAULT_ROSTER_META, ...data.rosterMeta }
+              : DEFAULT_ROSTER_META
+          );
           if (Array.isArray(data.issues)) setIssues(data.issues);
           if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
           if (Array.isArray(data.timeOffRequests)) setTimeOffRequests(data.timeOffRequests);
@@ -274,6 +315,8 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
     setHydrated(false);
+    setRosterEditing(false);
+    setRosterDirty(false);
     refreshFromServer(dateIso, { quiet: true });
   }, [currentUser, dateIso, refreshFromServer]);
 
@@ -282,14 +325,14 @@ export default function App() {
     if (!currentUser) return;
     const pollIfSafe = () => {
       if (document.visibilityState !== 'visible') return;
-      if (isDirty()) return; // Never clobber an unsaved local edit in progress
+      if (isDirty() || rosterDirty || rosterEditing) return; // Never clobber an unsaved local edit in progress
       const activeTag = document.activeElement?.tagName;
       if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
       refreshFromServer(dateIso, { quiet: true });
     };
     const interval = setInterval(pollIfSafe, 5000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && !isDirty()) {
+      if (document.visibilityState === 'visible' && !isDirty() && !rosterDirty && !rosterEditing) {
         refreshFromServer(dateIso, { quiet: true });
       }
     };
@@ -298,9 +341,62 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [currentUser, dateIso, refreshFromServer]);
+  }, [currentUser, dateIso, refreshFromServer, rosterDirty, rosterEditing]);
 
-  // Auto-save ONLY when local edits occurred
+  // Explicit Save & Lock handler for the Roster page
+  const handleSaveRoster = async () => {
+    if (!currentUser) return;
+    setSavingRoster(true);
+    try {
+      clearTimeout(saveTimerRef.current);
+      const nextMeta = {
+        locked: true,
+        savedBy: currentUser.name,
+        savedAt: new Date().toISOString(),
+      };
+      const versionToSave = dirtyVersionRef.current;
+      const { source, error } = await saveWorkspace({
+        dateIso,
+        employees,
+        trucks,
+        runs,
+        ecoPlan,
+        standbyIds,
+        rosterMeta: nextMeta,
+        issues,
+        serviceBookings,
+        timeOffRequests,
+      });
+      setStorageSource(source);
+      setDbError(error || '');
+      if (error) {
+        showToast(`Could not save roster: ${error}`);
+        return;
+      }
+      if (savedVersionRef.current < versionToSave) {
+        savedVersionRef.current = versionToSave;
+      }
+      setRosterMeta(nextMeta);
+      setRosterEditing(false);
+      setRosterDirty(false);
+      showToast(`Roster saved & locked for ${formatIsoDateLong(dateIso)}!`);
+    } finally {
+      setSavingRoster(false);
+    }
+  };
+
+  const handleStartEditRoster = () => {
+    setRosterEditing(true);
+  };
+
+  const handleCancelEditRoster = () => {
+    setRosterEditing(false);
+    setRosterDirty(false);
+    refreshFromServer(dateIso, { quiet: true });
+    showToast('Reverted to last saved roster.');
+  };
+
+  // Auto-save ONLY when non-Roster local edits occurred
   useEffect(() => {
     if (!hydrated || !currentUser || !isDirty()) return;
     const versionToSave = dirtyVersionRef.current;
@@ -313,6 +409,7 @@ export default function App() {
         runs,
         ecoPlan,
         standbyIds,
+        rosterMeta,
         issues,
         serviceBookings,
         timeOffRequests,
@@ -330,7 +427,7 @@ export default function App() {
       });
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, issues, serviceBookings, timeOffRequests]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, rosterMeta, issues, serviceBookings, timeOffRequests]);
 
   const dateLabel = formatIsoDateLong(dateIso);
 
@@ -806,11 +903,18 @@ export default function App() {
               dateIso={dateIso}
               dateLabel={dateLabel}
               runs={runs}
-              setRuns={updateRuns}
+              setRuns={updateRosterRuns}
               ecoPlan={ecoPlan}
-              setEcoPlan={updateEcoPlan}
+              setEcoPlan={updateRosterEcoPlan}
               standbyIds={standbyIds}
-              setStandbyIds={updateStandbyIds}
+              setStandbyIds={updateRosterStandbyIds}
+              rosterMeta={rosterMeta}
+              rosterEditing={rosterEditing}
+              rosterDirty={rosterDirty}
+              savingRoster={savingRoster}
+              onSaveRoster={handleSaveRoster}
+              onStartEditRoster={handleStartEditRoster}
+              onCancelEditRoster={handleCancelEditRoster}
               employees={employees}
               trucks={trucks}
               standby={standby}

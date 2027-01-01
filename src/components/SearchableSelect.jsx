@@ -8,6 +8,7 @@ export default function SearchableSelect({
   placeholder = 'Select...',
   searchPlaceholder = 'Type to search...',
   dark = false,
+  disabled = false,
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -51,15 +52,20 @@ export default function SearchableSelect({
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center justify-between gap-1.5 text-left cursor-pointer ${
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between gap-1.5 text-left ${
+          disabled ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+        } ${
           dark
-            ? `bg-navy-800 hover:bg-navy-700 text-white rounded-lg px-2.5 h-7 text-xs font-bold min-w-[130px] ring-1 ring-navy-900/40 ${
+            ? `bg-navy-800 ${disabled ? '' : 'hover:bg-navy-700'} text-white rounded-lg px-2.5 h-7 text-xs font-bold min-w-[130px] ring-1 ring-navy-900/40 ${
                 open ? 'ring-2 ring-blue-400/60' : ''
               }`
             : `px-3 h-9 rounded-lg border bg-white text-[12.5px] font-semibold text-slate-900 ${
                 open
                   ? 'border-blue-500 ring-[3px] ring-blue-500/15'
+                  : disabled
+                  ? 'border-slate-200/80 bg-slate-50/70'
                   : 'border-slate-200 hover:border-slate-300'
               }`
         }`}
@@ -68,7 +74,7 @@ export default function SearchableSelect({
           {selected ? selected.label : placeholder}
         </span>
         <span className="flex items-center gap-0.5 shrink-0">
-          {selected && !dark && (
+          {selected && !dark && !disabled && (
             <span
               onClick={(e) => {
                 e.stopPropagation();

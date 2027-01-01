@@ -268,7 +268,8 @@ async function ensureSchema(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS daily_plans (
       plan_date TEXT PRIMARY KEY,
       eco_json TEXT NOT NULL DEFAULT '{}',
-      standby_json TEXT NOT NULL DEFAULT '[]'
+      standby_json TEXT NOT NULL DEFAULT '[]',
+      roster_meta_json TEXT NOT NULL DEFAULT '{}'
     )`),
   ]);
 
@@ -281,6 +282,7 @@ async function ensureSchema(db) {
     "ALTER TABLE daily_runs ADD COLUMN offsider_sign_in TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN offsider_signed_in_by TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN signed_off_by TEXT DEFAULT ''",
+    "ALTER TABLE daily_plans ADD COLUMN roster_meta_json TEXT NOT NULL DEFAULT '{}'",
     "CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date)",
     "CREATE INDEX IF NOT EXISTS idx_daily_issues_date ON daily_issues(issue_date)",
   ];
@@ -521,11 +523,16 @@ async function handleGetWorkspace(request, env) {
     notes: '',
   });
   const standbyIds = safeParse(planRow?.standby_json, []);
+  const rosterMeta = safeParse(planRow?.roster_meta_json, {
+    locked: false,
+    savedBy: '',
+    savedAt: '',
+  });
 
   return json({
     dateIso,
     syncedAt: new Date().toISOString(),
-    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests, ecoPlan, standbyIds },
+    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests, ecoPlan, standbyIds, rosterMeta },
   });
 }
 
@@ -547,6 +554,7 @@ async function handlePutWorkspace(request, env) {
     timeOffRequests = [],
     ecoPlan = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' },
     standbyIds = [],
+    rosterMeta = { locked: false, savedBy: '', savedAt: '' },
   } = body;
 
   const targetDate = dateIso || new Date().toISOString().slice(0, 10);
@@ -807,10 +815,18 @@ async function handlePutWorkspace(request, env) {
 
   stmts.push(
     env.DB.prepare(
-      `INSERT INTO daily_plans (plan_date, eco_json, standby_json)
-       VALUES (?, ?, ?)
-       ON CONFLICT(plan_date) DO UPDATE SET eco_json = excluded.eco_json, standby_json = excluded.standby_json`
-    ).bind(targetDate, JSON.stringify(ecoPlan), JSON.stringify(standbyIds))
+      `INSERT INTO daily_plans (plan_date, eco_json, standby_json, roster_meta_json)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(plan_date) DO UPDATE SET
+         eco_json = excluded.eco_json,
+         standby_json = excluded.standby_json,
+         roster_meta_json = excluded.roster_meta_json`
+    ).bind(
+      targetDate,
+      JSON.stringify(ecoPlan),
+      JSON.stringify(standbyIds),
+      JSON.stringify(rosterMeta)
+    )
   );
 
   await env.DB.batch(stmts);

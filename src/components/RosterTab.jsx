@@ -17,6 +17,10 @@ import {
   X,
   Send,
   Search,
+  Save,
+  Edit3,
+  Unlock,
+  RotateCcw,
 } from 'lucide-react';
 import {
   WAVE_TIMES,
@@ -40,6 +44,13 @@ export default function RosterTab({
   setEcoPlan,
   standbyIds = [],
   setStandbyIds,
+  rosterMeta = { locked: false, savedBy: '', savedAt: '' },
+  rosterEditing = false,
+  rosterDirty = false,
+  savingRoster = false,
+  onSaveRoster,
+  onStartEditRoster,
+  onCancelEditRoster,
   employees,
   trucks,
   standby,
@@ -47,6 +58,16 @@ export default function RosterTab({
   onGoToStaff,
   showToast,
 }) {
+  const isLocked = Boolean(rosterMeta?.locked) && !rosterEditing;
+  const savedTimeText = rosterMeta?.savedAt
+    ? new Date(rosterMeta.savedAt).toLocaleString('en-AU', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
+
   const [mentionFormat, setMentionFormat] = useState('intl'); // 'intl' (@614...) | 'local' (@04...)
   const [chatTab, setChatTab] = useState('main'); // 'main' | 'eco' | 'standby'
   const [selectedStandbyId, setSelectedStandbyId] = useState('');
@@ -482,6 +503,92 @@ export default function RosterTab({
         </div>
       </div>
 
+      {/* SAVE & LOCK / EDIT ROSTER BAR */}
+      <div
+        className={`rounded-2xl border px-4 py-3.5 shadow-card flex flex-wrap items-center justify-between gap-3 transition ${
+          isLocked
+            ? 'bg-emerald-50/70 border-emerald-200/90'
+            : rosterDirty
+            ? 'bg-blue-50/70 border-blue-200/90'
+            : 'bg-white border-slate-200/70'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-inset ${
+              isLocked
+                ? 'bg-emerald-100 text-emerald-700 ring-emerald-200'
+                : 'bg-blue-50 text-blue-700 ring-blue-200'
+            }`}
+          >
+            {isLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-900">
+                {isLocked
+                  ? `Roster Saved & Locked — ${dateLabel}`
+                  : rosterEditing
+                  ? `Editing Roster — ${dateLabel}`
+                  : `Draft Roster — ${dateLabel}`}
+              </span>
+              {isLocked ? (
+                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                  Locked
+                </span>
+              ) : rosterDirty ? (
+                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-900">
+                  Unsaved changes
+                </span>
+              ) : (
+                <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  Not saved yet
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isLocked
+                ? `Saved by ${rosterMeta.savedBy || 'Admin'}${savedTimeText ? ` · ${savedTimeText}` : ''}. Locked against accidental edits — WhatsApp copy & DMs stay ready.`
+                : 'Make your Truck, Eco Team & Standby assignments, then click Save & Lock Roster to store for tomorrow.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isLocked ? (
+            <button
+              type="button"
+              onClick={onStartEditRoster}
+              className="px-4 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-sky-300" /> Edit Roster
+            </button>
+          ) : (
+            <>
+              {rosterMeta?.locked && (
+                <button
+                  type="button"
+                  onClick={onCancelEditRoster}
+                  disabled={savingRoster}
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Cancel
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onSaveRoster}
+                disabled={savingRoster}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-900/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingRoster ? 'Saving...' : 'Save & Lock Roster'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
       {/* Main Split */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: MAIN RUNS + ECO TEAM + STANDBY */}
@@ -494,15 +601,19 @@ export default function RosterTab({
                   Truck &amp; Crew Allocations ({runs.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Once a truck or employee is assigned to a run, Eco Team, or Standby, they disappear from other dropdowns.
+                  {isLocked
+                    ? 'Roster is locked. Click Edit Roster above to modify trucks or crew.'
+                    : 'Once a truck or employee is assigned to a run, Eco Team, or Standby, they disappear from other dropdowns.'}
                 </p>
               </div>
-              <button
-                onClick={addNewRun}
-                className="px-3.5 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4 text-sky-300" /> Add Truck Run
-              </button>
+              {!isLocked && (
+                <button
+                  onClick={addNewRun}
+                  className="px-3.5 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-sky-300" /> Add Truck Run
+                </button>
+              )}
             </div>
 
             {trucks.length === 0 ? (
@@ -535,12 +646,14 @@ export default function RosterTab({
                 <p className="text-xs text-slate-500">
                   Click <strong>Add Truck Run</strong> to assign your first truck, driver, and offsider.
                 </p>
-                <button
-                  onClick={addNewRun}
-                  className="px-4 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4 text-sky-300" /> Add First Truck Run
-                </button>
+                {!isLocked && (
+                  <button
+                    onClick={addNewRun}
+                    className="px-4 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 text-sky-300" /> Add First Truck Run
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -566,9 +679,10 @@ export default function RosterTab({
                           <div className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">
                             <Clock className="w-3.5 h-3.5 text-blue-700" />
                             <select
+                              disabled={isLocked}
                               value={r.wave}
                               onChange={(e) => updateRun(r.id, 'wave', e.target.value)}
-                              className="bg-transparent text-xs font-bold text-blue-950 outline-none cursor-pointer"
+                              className="bg-transparent text-xs font-bold text-blue-950 outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-75"
                             >
                               {WAVE_TIMES.map((w) => (
                                 <option key={w} value={w}>{w}</option>
@@ -578,6 +692,7 @@ export default function RosterTab({
 
                           <SearchableSelect
                             dark
+                            disabled={isLocked}
                             value={r.truckId}
                             onChange={(val) => updateRun(r.id, 'truckId', val)}
                             placeholder="Select Truck"
@@ -591,22 +706,25 @@ export default function RosterTab({
                         </div>
 
                         <div className="flex items-center gap-2.5">
-                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 cursor-pointer">
+                          <label className={`inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 ${isLocked ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}>
                             <input
                               type="checkbox"
+                              disabled={isLocked}
                               checked={r.adhoc}
                               onChange={(e) => updateRun(r.id, 'adhoc', e.target.checked)}
-                              className="accent-blue-700 rounded"
+                              className="accent-blue-700 rounded disabled:cursor-not-allowed"
                             />
                             Adhoc
                           </label>
-                          <button
-                            onClick={() => removeRun(r.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
-                            title="Remove run"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {!isLocked && (
+                            <button
+                              onClick={() => removeRun(r.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer transition"
+                              title="Remove run"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -616,6 +734,7 @@ export default function RosterTab({
                             Driver
                           </label>
                           <SearchableSelect
+                            disabled={isLocked}
                             value={r.driverId}
                             onChange={(val) => updateRun(r.id, 'driverId', val)}
                             placeholder="Search driver..."
@@ -628,12 +747,13 @@ export default function RosterTab({
                           />
                           <input
                             type="text"
+                            disabled={isLocked}
                             value={r.loginOverride}
                             onChange={(e) =>
                               updateRun(r.id, 'loginOverride', e.target.value.toUpperCase())
                             }
                             placeholder="FarEye cover login (optional)"
-                            className="w-full px-2.5 py-1 rounded-lg border border-slate-200/80 bg-white text-[11px] text-slate-600 outline-none focus:border-blue-600"
+                            className="w-full px-2.5 py-1 rounded-lg border border-slate-200/80 bg-white text-[11px] text-slate-600 outline-none focus:border-blue-600 disabled:bg-slate-50 disabled:cursor-not-allowed"
                           />
                         </div>
 
@@ -642,6 +762,7 @@ export default function RosterTab({
                             Offsider
                           </label>
                           <SearchableSelect
+                            disabled={isLocked}
                             value={r.offsiderId}
                             onChange={(val) => updateRun(r.id, 'offsiderId', val)}
                             placeholder="Search offsider..."
@@ -662,15 +783,16 @@ export default function RosterTab({
                             <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                             <input
                               type="text"
+                              disabled={isLocked}
                               value={r.area}
                               placeholder="Suburbs / Area"
                               onChange={(e) =>
                                 updateRun(r.id, 'area', e.target.value.toUpperCase())
                               }
-                              className={`w-full pl-8 pr-2.5 h-9 rounded-lg border font-bold outline-none focus:border-blue-600 ${
+                              className={`w-full pl-8 pr-2.5 h-9 rounded-lg border font-bold outline-none focus:border-blue-600 disabled:opacity-80 disabled:cursor-not-allowed ${
                                 r.adhoc
                                   ? 'bg-blue-50 border-blue-300 text-blue-950'
-                                  : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
+                                  : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900 disabled:bg-slate-50'
                               }`}
                             />
                           </div>
@@ -678,20 +800,22 @@ export default function RosterTab({
                             <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
                               <input
                                 type="number"
+                                disabled={isLocked}
                                 value={r.volPct}
                                 onChange={(e) =>
                                   updateRun(r.id, 'volPct', Number(e.target.value))
                                 }
-                                className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800"
+                                className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800 disabled:bg-slate-50 disabled:cursor-not-allowed"
                               />
                               <span>% ·</span>
                               <input
                                 type="number"
+                                disabled={isLocked}
                                 value={r.stops}
                                 onChange={(e) =>
                                   updateRun(r.id, 'stops', Number(e.target.value))
                                 }
-                                className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800"
+                                className="w-14 px-2 py-1 rounded-lg border border-slate-200 text-center font-bold text-slate-800 disabled:bg-slate-50 disabled:cursor-not-allowed"
                               />
                               <span>stops</span>
                             </div>
@@ -729,9 +853,10 @@ export default function RosterTab({
                 <div className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">
                   <Clock className="w-3.5 h-3.5 text-blue-700" />
                   <select
+                    disabled={isLocked}
                     value={ecoPlan?.wave || '6:00AM'}
                     onChange={(e) => updateEcoField('wave', e.target.value)}
-                    className="bg-transparent text-xs font-bold text-blue-950 outline-none cursor-pointer"
+                    className="bg-transparent text-xs font-bold text-blue-950 outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-75"
                   >
                     {WAVE_TIMES.map((w) => (
                       <option key={w} value={w}>
@@ -757,17 +882,19 @@ export default function RosterTab({
                   <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                     Eco Team Members ({ecoMembers.length})
                   </label>
-                  <SearchableSelect
-                    value=""
-                    onChange={(val) => addEcoMember(val)}
-                    placeholder="Add Eco member..."
-                    searchPlaceholder="Search employee name..."
-                    options={freeStaffPool.map((e) => ({
-                      value: e.id,
-                      label: e.name,
-                      sublabel: e.role,
-                    }))}
-                  />
+                  {!isLocked && (
+                    <SearchableSelect
+                      value=""
+                      onChange={(val) => addEcoMember(val)}
+                      placeholder="Add Eco member..."
+                      searchPlaceholder="Search employee name..."
+                      options={freeStaffPool.map((e) => ({
+                        value: e.id,
+                        label: e.name,
+                        sublabel: e.role,
+                      }))}
+                    />
+                  )}
                   {ecoMembers.length === 0 ? (
                     <div className="text-[11px] text-slate-400 py-1">
                       No Eco members added yet.
@@ -780,14 +907,16 @@ export default function RosterTab({
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs font-bold"
                         >
                           {m.name}
-                          <button
-                            type="button"
-                            onClick={() => removeEcoMember(m.id)}
-                            className="text-blue-600 hover:text-red-600 cursor-pointer"
-                            title={`Remove ${m.name}`}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          {!isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => removeEcoMember(m.id)}
+                              className="text-blue-600 hover:text-red-600 cursor-pointer"
+                              title={`Remove ${m.name}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -799,18 +928,20 @@ export default function RosterTab({
                   <label className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                     Assigned Eco Trucks ({ecoTrucks.length})
                   </label>
-                  <SearchableSelect
-                    dark
-                    value=""
-                    onChange={(val) => addEcoTruck(val)}
-                    placeholder="Add truck to Eco..."
-                    searchPlaceholder="Search truck rego..."
-                    options={freeEcoTrucksPool.map((t) => ({
-                      value: t.id,
-                      label: `${t.rego} · ${t.type}`,
-                      sublabel: t.status !== 'Available' ? t.status : undefined,
-                    }))}
-                  />
+                  {!isLocked && (
+                    <SearchableSelect
+                      dark
+                      value=""
+                      onChange={(val) => addEcoTruck(val)}
+                      placeholder="Add truck to Eco..."
+                      searchPlaceholder="Search truck rego..."
+                      options={freeEcoTrucksPool.map((t) => ({
+                        value: t.id,
+                        label: `${t.rego} · ${t.type}`,
+                        sublabel: t.status !== 'Available' ? t.status : undefined,
+                      }))}
+                    />
+                  )}
                   {ecoTrucks.length === 0 ? (
                     <div className="text-[11px] text-slate-400 py-1">
                       No Eco trucks assigned yet.
@@ -824,14 +955,16 @@ export default function RosterTab({
                         >
                           <span>{t.rego}</span>
                           <span className="text-[10px] text-sky-300 font-semibold">{t.type}</span>
-                          <button
-                            type="button"
-                            onClick={() => removeEcoTruck(t.id)}
-                            className="text-blue-200 hover:text-red-300 cursor-pointer"
-                            title={`Remove ${t.rego}`}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          {!isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => removeEcoTruck(t.id)}
+                              className="text-blue-200 hover:text-red-300 cursor-pointer"
+                              title={`Remove ${t.rego}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -845,10 +978,11 @@ export default function RosterTab({
                 </label>
                 <input
                   type="text"
+                  disabled={isLocked}
                   value={ecoPlan?.notes || ''}
                   onChange={(e) => updateEcoField('notes', e.target.value)}
                   placeholder="e.g. Preload yard trucks, check straps & blankets..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs font-semibold text-slate-800 outline-none"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs font-semibold text-slate-800 outline-none disabled:opacity-75 disabled:cursor-not-allowed"
                 />
               </div>
             </div>
@@ -921,18 +1055,20 @@ export default function RosterTab({
                             <Check className={`w-3.5 h-3.5 ${isPreviewing ? 'text-sky-300' : 'text-blue-600'}`} />
                             <span>{m.name}</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => removeStandbyMember(m.id)}
-                            className={`p-0.5 rounded-md cursor-pointer ${
-                              isPreviewing
-                                ? 'text-blue-200 hover:text-red-300'
-                                : 'text-blue-600 hover:text-red-600 hover:bg-red-50'
-                            }`}
-                            title={`Remove ${m.name} from Standby`}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          {!isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => removeStandbyMember(m.id)}
+                              className={`p-0.5 rounded-md cursor-pointer ${
+                                isPreviewing
+                                  ? 'text-blue-200 hover:text-red-300'
+                                  : 'text-blue-600 hover:text-red-600 hover:bg-red-50'
+                              }`}
+                              title={`Remove ${m.name} from Standby`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       );
                     })}
@@ -940,53 +1076,55 @@ export default function RosterTab({
                 )}
               </div>
 
-              {/* All Available Unrostered Employees (Click to Select for Standby) */}
-              <div className="pt-3 border-t border-slate-100 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
-                    Available on {dayKey} ({unselectedAvailableForStandby.length})
-                  </span>
+              {/* All Available Unrostered Employees (Hidden when Roster is Locked) */}
+              {!isLocked && (
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                      Available on {dayKey} ({unselectedAvailableForStandby.length})
+                    </span>
+                  </div>
+
+                  {unselectedAvailableForStandby.length > 6 && (
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={standbySearch}
+                        onChange={(e) => setStandbySearch(e.target.value)}
+                        placeholder="Search available employees..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs text-slate-800 outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {unselectedAvailableForStandby.length === 0 ? (
+                    <div className="text-xs text-slate-400">
+                      No other unrostered employees available on {dayKey}.
+                    </div>
+                  ) : filteredAvailableForStandby.length === 0 ? (
+                    <div className="text-xs text-slate-400">
+                      No available employee matches &ldquo;{standbySearch}&rdquo;.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                      {filteredAvailableForStandby.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => selectStandbyMember(m.id)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-950 text-xs font-semibold cursor-pointer transition"
+                          title={`Add ${m.name} to Standby`}
+                        >
+                          <Plus className="w-3 h-3 text-blue-600" />
+                          <span>{m.name}</span>
+                          <span className="text-[10px] text-slate-400">{m.role}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-
-                {unselectedAvailableForStandby.length > 6 && (
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={standbySearch}
-                      onChange={(e) => setStandbySearch(e.target.value)}
-                      placeholder="Search available employees..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs text-slate-800 outline-none"
-                    />
-                  </div>
-                )}
-
-                {unselectedAvailableForStandby.length === 0 ? (
-                  <div className="text-xs text-slate-400">
-                    No other unrostered employees available on {dayKey}.
-                  </div>
-                ) : filteredAvailableForStandby.length === 0 ? (
-                  <div className="text-xs text-slate-400">
-                    No available employee matches &ldquo;{standbySearch}&rdquo;.
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-0.5">
-                    {filteredAvailableForStandby.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => selectStandbyMember(m.id)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-950 text-xs font-semibold cursor-pointer transition"
-                        title={`Add ${m.name} to Standby`}
-                      >
-                        <Plus className="w-3 h-3 text-blue-600" />
-                        <span>{m.name}</span>
-                        <span className="text-[10px] text-slate-400">{m.role}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              )}
             </div>
           </div>
 

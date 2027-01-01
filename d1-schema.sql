@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS time_off_requests (
 CREATE TABLE IF NOT EXISTS daily_plans (
   plan_date TEXT PRIMARY KEY,
   eco_json TEXT NOT NULL DEFAULT '{}',
-  standby_json TEXT NOT NULL DEFAULT '[]'
+  standby_json TEXT NOT NULL DEFAULT '[]',
+  roster_meta_json TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date);
