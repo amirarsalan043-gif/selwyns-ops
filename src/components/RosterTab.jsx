@@ -17,7 +17,6 @@ import {
   X,
   Send,
   Search,
-  RotateCcw,
 } from 'lucide-react';
 import {
   WAVE_TIMES,
@@ -39,8 +38,8 @@ export default function RosterTab({
   setRuns,
   ecoPlan = EMPTY_ECO,
   setEcoPlan,
-  standbyExcludedIds = [],
-  setStandbyExcludedIds,
+  standbyIds = [],
+  setStandbyIds,
   employees,
   trucks,
   standby,
@@ -62,20 +61,24 @@ export default function RosterTab({
 
   const ecoEmpIds = Array.isArray(ecoPlan?.employeeIds) ? ecoPlan.employeeIds : [];
   const ecoTruckIds = Array.isArray(ecoPlan?.truckIds) ? ecoPlan.truckIds : [];
-  const excludedSet = new Set(Array.isArray(standbyExcludedIds) ? standbyExcludedIds : []);
+  const cleanStandbyIds = Array.isArray(standbyIds) ? standbyIds : [];
+  const selectedStandbySet = new Set(cleanStandbyIds);
 
   const ecoMembers = ecoEmpIds.map((id) => empById[id]).filter(Boolean);
   const ecoTrucks = ecoTruckIds.map((id) => truckById[id]).filter(Boolean);
 
-  // Global exclusion across Main Runs and Eco Team
+  // Main Runs & Eco Team assignment sets
   const usedTruckIds = new Set(
     [...runs.map((r) => r.truckId), ...ecoTruckIds].filter(Boolean)
   );
-  const usedPersonIds = new Set(
+  const rosteredMainAndEcoIds = new Set(
     [
       ...runs.flatMap((r) => [r.driverId, r.offsiderId]),
       ...ecoEmpIds,
     ].filter(Boolean)
+  );
+  const usedPersonIds = new Set(
+    [...rosteredMainAndEcoIds, ...cleanStandbyIds].filter(Boolean)
   );
 
   const availableTrucksPool = trucks.filter((t) => t.status === 'Available');
@@ -95,26 +98,40 @@ export default function RosterTab({
   );
   const freeStaffPool = workableStaffPool.filter((e) => !usedPersonIds.has(e.id));
 
-  // Automatically show ALL available unrostered employees in Standby Crew (sorted cleanly)
-  const allAvailableForStandby = [...freeStaffPool].sort((a, b) => {
-    const aStandby = getEffectiveAvailability(a, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
-    const bStandby = getEffectiveAvailability(b, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
-    if (aStandby !== bStandby) return aStandby - bStandby;
-    const aAdmin = a.role === 'Admin' ? 1 : 0;
-    const bAdmin = b.role === 'Admin' ? 1 : 0;
-    if (aAdmin !== bAdmin) return aAdmin - bAdmin;
-    return a.name.localeCompare(b.name);
-  });
+  // All available employees not on Main Runs or Eco Team (shown in Standby card so admin can click to select)
+  const allAvailableForStandby = workableStaffPool
+    .filter((e) => !rosteredMainAndEcoIds.has(e.id))
+    .sort((a, b) => {
+      const aStandby = getEffectiveAvailability(a, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
+      const bStandby = getEffectiveAvailability(b, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
+      if (aStandby !== bStandby) return aStandby - bStandby;
+      const aAdmin = a.role === 'Admin' ? 1 : 0;
+      const bAdmin = b.role === 'Admin' ? 1 : 0;
+      if (aAdmin !== bAdmin) return aAdmin - bAdmin;
+      return a.name.localeCompare(b.name);
+    });
 
-  const standbyMembers = allAvailableForStandby.filter((e) => !excludedSet.has(e.id));
-  const hiddenStandbyMembers = allAvailableForStandby.filter((e) => excludedSet.has(e.id));
-  const filteredStandbyMembers = standbyMembers.filter((e) => {
+  // ONLY explicitly selected Standby employees (shown in Standby DM, Main Group STANDBY/IN, and EOD Report!)
+  const standbyMembers = cleanStandbyIds
+    .map((id) => empById[id])
+    .filter(
+      (e) =>
+        e &&
+        e.active &&
+        !rosteredMainAndEcoIds.has(e.id) &&
+        isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests))
+    );
+
+  const unselectedAvailableForStandby = allAvailableForStandby.filter(
+    (e) => !selectedStandbySet.has(e.id)
+  );
+  const filteredAvailableForStandby = unselectedAvailableForStandby.filter((e) => {
     const q = standbySearch.trim().toLowerCase();
     if (!q) return true;
     return e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q);
   });
 
-  // Keep selectedStandbyId pointing at a valid standby person
+  // Keep selectedStandbyId pointing at a valid selected standby person
   useEffect(() => {
     if (standbyMembers.length === 0) {
       if (selectedStandbyId) setSelectedStandbyId('');
@@ -250,19 +267,18 @@ export default function RosterTab({
     }));
   };
 
-  // --- Standby Handlers (auto-populated from all available unrostered staff, with optional dismiss/restore) ---
-  const excludeStandbyMember = (empId) => {
-    setStandbyExcludedIds((prev) =>
-      prev?.includes(empId) ? prev : [...(prev || []), empId]
-    );
+  // --- Standby Selection Handlers ---
+  const selectStandbyMember = (empId) => {
+    if (!empId) return;
+    setStandbyIds((prev) => (prev?.includes(empId) ? prev : [...(prev || []), empId]));
+    setSelectedStandbyId(empId);
+    setChatTab('standby');
+    const emp = empById[empId];
+    if (emp) showToast(`Added ${emp.name} to Standby.`);
   };
 
-  const restoreStandbyMember = (empId) => {
-    setStandbyExcludedIds((prev) => (prev || []).filter((id) => id !== empId));
-  };
-
-  const restoreAllStandby = () => {
-    setStandbyExcludedIds([]);
+  const removeStandbyMember = (empId) => {
+    setStandbyIds((prev) => (prev || []).filter((id) => id !== empId));
   };
 
   // --- WhatsApp Message Builders ---
@@ -841,7 +857,7 @@ export default function RosterTab({
 
         {/* RIGHT COLUMN: STANDBY CARD ON TOP + 3-TAB WHATSAPP MESSAGES CARD */}
         <div className="xl:col-span-5 space-y-5">
-          {/* STANDBY CREW CARD (AUTO-SHOWS ALL AVAILABLE UNROSTERED EMPLOYEES) */}
+          {/* STANDBY CREW CARD (SHOWS SELECTED STANDBY + ALL AVAILABLE EMPLOYEES TO PICK) */}
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             <div className="px-4 py-3.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -852,11 +868,11 @@ export default function RosterTab({
                   <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                     Standby Crew
                     <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-900">
-                      {standbyMembers.length} available
+                      {standbyMembers.length} selected
                     </span>
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    All unrostered employees available on <strong>{dayKey}</strong> — click a name for their DM.
+                    Click available <strong>{dayKey}</strong> staff below to add to Standby &amp; EOD.
                   </p>
                 </div>
               </div>
@@ -870,104 +886,107 @@ export default function RosterTab({
               </button>
             </div>
 
-            <div className="p-4 space-y-3">
-              {standbyMembers.length > 6 && (
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={standbySearch}
-                    onChange={(e) => setStandbySearch(e.target.value)}
-                    placeholder="Filter available standby staff..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs text-slate-800 outline-none"
-                  />
+            <div className="p-4 space-y-3.5">
+              {/* Selected Standby Chips (shown in EOD Report & Standby DMs) */}
+              <div className="space-y-1.5">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                  Selected for Standby ({standbyMembers.length})
                 </div>
-              )}
-
-              {standbyMembers.length === 0 ? (
-                <div className="text-xs text-slate-400">
-                  {allAvailableForStandby.length === 0
-                    ? `No unrostered employees available on ${dayKey}.`
-                    : `All available staff are currently hidden from Standby.`}
-                </div>
-              ) : filteredStandbyMembers.length === 0 ? (
-                <div className="text-xs text-slate-400">
-                  No standby employee matches &ldquo;{standbySearch}&rdquo;.
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto pr-0.5">
-                  {filteredStandbyMembers.map((m) => {
-                    const isSelected = chatTab === 'standby' && activeStandbyEmp?.id === m.id;
-                    return (
-                      <div
-                        key={m.id}
-                        className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-xl border text-xs font-bold transition ${
-                          isSelected
-                            ? 'bg-[#0D254F] border-[#0D254F] text-white'
-                            : 'bg-blue-50 border-blue-200 text-blue-950 hover:border-blue-300'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedStandbyId(m.id);
-                            setChatTab('standby');
-                          }}
-                          className="inline-flex items-center gap-1.5 cursor-pointer"
-                          title="Click to preview Standby DM"
-                        >
-                          <span>{m.name}</span>
-                          <span
-                            className={`text-[10px] font-semibold ${
-                              isSelected ? 'text-sky-300' : 'text-blue-600/80'
-                            }`}
-                          >
-                            {m.role}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => excludeStandbyMember(m.id)}
-                          className={`p-0.5 rounded-md cursor-pointer ${
-                            isSelected
-                              ? 'text-blue-200 hover:text-red-300'
-                              : 'text-blue-600 hover:text-red-600 hover:bg-red-50'
+                {standbyMembers.length === 0 ? (
+                  <div className="text-xs text-slate-400">
+                    None selected yet — click any available employee below.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {standbyMembers.map((m) => {
+                      const isPreviewing = chatTab === 'standby' && activeStandbyEmp?.id === m.id;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-xl border text-xs font-bold transition ${
+                            isPreviewing
+                              ? 'bg-[#0D254F] border-[#0D254F] text-white shadow-xs'
+                              : 'bg-blue-50 border-blue-300 text-blue-950 hover:border-blue-400'
                           }`}
-                          title={`Remove ${m.name} from today's Standby`}
                         >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedStandbyId(m.id);
+                              setChatTab('standby');
+                            }}
+                            className="inline-flex items-center gap-1.5 cursor-pointer"
+                            title="Preview Standby DM"
+                          >
+                            <Check className={`w-3.5 h-3.5 ${isPreviewing ? 'text-sky-300' : 'text-blue-600'}`} />
+                            <span>{m.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeStandbyMember(m.id)}
+                            className={`p-0.5 rounded-md cursor-pointer ${
+                              isPreviewing
+                                ? 'text-blue-200 hover:text-red-300'
+                                : 'text-blue-600 hover:text-red-600 hover:bg-red-50'
+                            }`}
+                            title={`Remove ${m.name} from Standby`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
-              {hiddenStandbyMembers.length > 0 && (
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-1.5 text-slate-500">
-                    <span>Hidden:</span>
-                    {hiddenStandbyMembers.map((m) => (
+              {/* All Available Unrostered Employees (Click to Select for Standby) */}
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                    Available on {dayKey} ({unselectedAvailableForStandby.length})
+                  </span>
+                </div>
+
+                {unselectedAvailableForStandby.length > 6 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={standbySearch}
+                      onChange={(e) => setStandbySearch(e.target.value)}
+                      placeholder="Search available employees..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-600 text-xs text-slate-800 outline-none"
+                    />
+                  </div>
+                )}
+
+                {unselectedAvailableForStandby.length === 0 ? (
+                  <div className="text-xs text-slate-400">
+                    No other unrostered employees available on {dayKey}.
+                  </div>
+                ) : filteredAvailableForStandby.length === 0 ? (
+                  <div className="text-xs text-slate-400">
+                    No available employee matches &ldquo;{standbySearch}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                    {filteredAvailableForStandby.map((m) => (
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => restoreStandbyMember(m.id)}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-900 font-semibold cursor-pointer"
-                        title={`Restore ${m.name} to Standby`}
+                        onClick={() => selectStandbyMember(m.id)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-950 text-xs font-semibold cursor-pointer transition"
+                        title={`Add ${m.name} to Standby`}
                       >
-                        + {m.name}
+                        <Plus className="w-3 h-3 text-blue-600" />
+                        <span>{m.name}</span>
+                        <span className="text-[10px] text-slate-400">{m.role}</span>
                       </button>
                     ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={restoreAllStandby}
-                    className="inline-flex items-center gap-1 text-blue-700 hover:underline font-bold cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Restore all
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
 

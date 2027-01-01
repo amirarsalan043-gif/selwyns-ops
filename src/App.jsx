@@ -91,7 +91,7 @@ export default function App() {
   const [trucks, setTrucks] = useState(INITIAL_TRUCKS);
   const [runs, setRuns] = useState(INITIAL_RUNS);
   const [ecoPlan, setEcoPlan] = useState(DEFAULT_ECO_PLAN);
-  const [standbyExcludedIds, setStandbyExcludedIds] = useState([]);
+  const [standbyIds, setStandbyIds] = useState([]);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
   const [timeOffRequests, setTimeOffRequests] = useState([]);
@@ -123,7 +123,7 @@ export default function App() {
       trucks,
       runs,
       ecoPlan,
-      standbyIds: { excludedIds: standbyExcludedIds },
+      standbyIds,
       issues,
       serviceBookings,
       timeOffRequests,
@@ -133,7 +133,7 @@ export default function App() {
     }
     setStorageSource(source);
     setDbError(error || '');
-  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyExcludedIds, issues, serviceBookings, timeOffRequests]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, issues, serviceBookings, timeOffRequests]);
 
   const setActiveDateIso = useCallback(
     async (nextIso) => {
@@ -183,9 +183,9 @@ export default function App() {
     dirtyVersionRef.current += 1;
     setEcoPlan(updater);
   }, []);
-  const updateStandbyExcludedIds = useCallback((updater) => {
+  const updateStandbyIds = useCallback((updater) => {
     dirtyVersionRef.current += 1;
-    setStandbyExcludedIds(updater);
+    setStandbyIds(updater);
   }, []);
   const updateIssues = useCallback((updater) => {
     dirtyVersionRef.current += 1;
@@ -246,13 +246,7 @@ export default function App() {
               ? { ...DEFAULT_ECO_PLAN, ...data.ecoPlan }
               : DEFAULT_ECO_PLAN
           );
-          setStandbyExcludedIds(
-            data.standbyIds &&
-              !Array.isArray(data.standbyIds) &&
-              Array.isArray(data.standbyIds.excludedIds)
-              ? data.standbyIds.excludedIds
-              : []
-          );
+          setStandbyIds(Array.isArray(data.standbyIds) ? data.standbyIds : []);
           if (Array.isArray(data.issues)) setIssues(data.issues);
           if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
           if (Array.isArray(data.timeOffRequests)) setTimeOffRequests(data.timeOffRequests);
@@ -316,7 +310,7 @@ export default function App() {
         trucks,
         runs,
         ecoPlan,
-        standbyIds: { excludedIds: standbyExcludedIds },
+        standbyIds,
         issues,
         serviceBookings,
         timeOffRequests,
@@ -334,7 +328,7 @@ export default function App() {
       });
     }, 350);
     return () => clearTimeout(saveTimerRef.current);
-  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyExcludedIds, issues, serviceBookings, timeOffRequests]);
+  }, [hydrated, currentUser, dateIso, employees, trucks, runs, ecoPlan, standbyIds, issues, serviceBookings, timeOffRequests]);
 
   const dateLabel = formatIsoDateLong(dateIso);
 
@@ -347,29 +341,21 @@ export default function App() {
       ...(ecoPlan?.employeeIds || []),
     ].filter(Boolean)
   );
-  const standbyExcludedSet = new Set(standbyExcludedIds || []);
 
-  // All available unrostered employees for dateIso (automatically shown in Standby Crew)
-  const autoStandbyEmployees = employees
+  // ONLY explicitly selected Standby employees (who are still active, available & not on a run/eco)
+  const selectedStandbyNames = (standbyIds || [])
+    .map((id) => empById[id])
     .filter(
       (e) =>
+        e &&
         e.active &&
-        isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests)) &&
         !rosteredMainAndEcoIds.has(e.id) &&
-        !standbyExcludedSet.has(e.id)
+        isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests))
     )
-    .sort((a, b) => {
-      const aStandby = getEffectiveAvailability(a, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
-      const bStandby = getEffectiveAvailability(b, dateIso, timeOffRequests) === 'Standby' ? 0 : 1;
-      if (aStandby !== bStandby) return aStandby - bStandby;
-      const aAdmin = a.role === 'Admin' ? 1 : 0;
-      const bAdmin = b.role === 'Admin' ? 1 : 0;
-      if (aAdmin !== bAdmin) return aAdmin - bAdmin;
-      return a.name.localeCompare(b.name);
-    });
+    .map((e) => e.name);
 
   const standby = {
-    in: autoStandbyEmployees.map((e) => e.name),
+    in: [...new Set(selectedStandbyNames)],
     out: employees
       .filter((e) => {
         if (!e.active) return false;
@@ -758,8 +744,8 @@ export default function App() {
               setRuns={updateRuns}
               ecoPlan={ecoPlan}
               setEcoPlan={updateEcoPlan}
-              standbyExcludedIds={standbyExcludedIds}
-              setStandbyExcludedIds={updateStandbyExcludedIds}
+              standbyIds={standbyIds}
+              setStandbyIds={updateStandbyIds}
               employees={employees}
               trucks={trucks}
               standby={standby}

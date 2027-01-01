@@ -7,6 +7,25 @@ export const AVAILABILITY_STATUSES = ['Available', 'Standby', 'Sick / Off', 'Ann
 export const TIME_OFF_REASONS = ['Requested Off', 'Annual Leave', 'Sick / Medical', 'RDO', 'Unpaid Leave'];
 export const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+export const ISSUE_CATEGORIES = [
+  'Redel / Return',
+  'Customer Not Home',
+  'Incorrect Address',
+  'Access Issue / No Fit',
+  'Customer Refused / Cancelled',
+  'Rebooked / COA',
+  'Wrong / Missing Stock',
+  'Damage Reported',
+  'Property Damage',
+  'Installation Issue',
+  'Missing Equipment',
+  'Truck Breakdown / Delay',
+  'Late Sign-Off',
+  'Mid-Day Crew Swap',
+  'Login Cover',
+  'Other',
+];
+
 export const RETURN_CODES = [
   { code: 'F', label: 'F — Failed' },
   { code: 'S/O', label: 'S/O — Swap Over' },

@@ -10,7 +10,12 @@ import {
   FileDown,
   FolderDown,
 } from 'lucide-react';
-import { formatTime12, calcDurationHours, formatReturnsList } from '../data/initialData';
+import {
+  formatTime12,
+  calcDurationHours,
+  formatReturnsList,
+  ISSUE_CATEGORIES,
+} from '../data/initialData';
 import { downloadExactEodPdf } from '../lib/eodPdf';
 import ReturnsBuilder from './ReturnsBuilder';
 
@@ -292,12 +297,11 @@ export default function EodReportTab({
                 onChange={(e) => setIssueCategory(e.target.value)}
                 className="w-full border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-semibold"
               >
-                <option>Redel / Return</option>
-                <option>Missing Equipment</option>
-                <option>Damage Reported</option>
-                <option>Late Sign-Off</option>
-                <option>Mid-Day Crew Swap</option>
-                <option>Login Cover</option>
+                {ISSUE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="md:col-span-4">
