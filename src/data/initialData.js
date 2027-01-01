@@ -1,4 +1,5 @@
-export const ROLES = ['Admin', 'Driver', 'Offsider'];
+export const ROLES = ['Supervisor', 'Admin', 'Driver', 'Offsider'];
+export const EMPLOYEE_STATUSES = ['Active', 'Left'];
 
 export const TRUCK_TYPES = ['6T', '8T', '10T'];
 export const TRUCK_STATUSES = ['Available', 'In Workshop', 'Eco Yard'];
@@ -174,8 +175,18 @@ export function calcDurationHours(start, end) {
   return `${(mins / 60).toFixed(1)}h`;
 }
 
+export function isSupervisorRole(role) {
+  return role === 'Supervisor';
+}
+
 export function isAdminRole(role) {
-  return role === 'Admin';
+  return role === 'Supervisor' || role === 'Admin';
+}
+
+export function isEmployeeActive(emp) {
+  if (!emp) return false;
+  if (emp.status) return emp.status === 'Active';
+  return Boolean(emp.active);
 }
 
 export function isWorkableAvailability(status) {

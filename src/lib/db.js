@@ -57,12 +57,14 @@ export async function checkAuthSession() {
     // local dev fallback
   }
 
+  const isPortal = (r) => r === 'Supervisor' || r === 'Admin';
+  const isActive = (e) => (e.status ? e.status === 'Active' : Boolean(e.active));
   const shared = readLocalShared();
   const savedId = localStorage.getItem(LOCAL_SESSION_KEY);
   const user = (shared.employees || []).find(
-    (e) => e.id === savedId && e.role === 'Admin' && e.active
+    (e) => e.id === savedId && isPortal(e.role) && isActive(e)
   ) || null;
-  const hasAdmins = (shared.employees || []).some((e) => e.role === 'Admin' && e.active);
+  const hasAdmins = (shared.employees || []).some((e) => isPortal(e.role) && isActive(e));
   return {
     mode: 'local',
     authenticated: Boolean(user),
@@ -91,8 +93,8 @@ export async function apiLogin({ username, password }) {
   const clean = username.trim().toLowerCase();
   const match = (shared.employees || []).find(
     (e) =>
-      e.active &&
-      e.role === 'Admin' &&
+      (e.status ? e.status === 'Active' : Boolean(e.active)) &&
+      (e.role === 'Supervisor' || e.role === 'Admin') &&
       (e.username?.toLowerCase() === clean || e.name.toLowerCase() === clean)
   );
   if (!match) return { ok: false, error: 'Invalid username or password.' };

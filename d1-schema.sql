@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS employees (
   password TEXT DEFAULT '',
   phone TEXT DEFAULT '',
   role TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Active',
   active INTEGER NOT NULL DEFAULT 1,
   today_availability TEXT NOT NULL DEFAULT 'Available',
   weekly_avail TEXT NOT NULL DEFAULT '{}',

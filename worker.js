@@ -142,18 +142,23 @@ function makeSessionCookie(token, request, clear = false) {
   return parts.join('; ');
 }
 
+function isPortalRole(role) {
+  return role === 'Supervisor' || role === 'Admin';
+}
+
 async function getAuthenticatedAdmin(request, env) {
   const token = getCookie(request, 'selwyns_session');
   const session = await verifySessionToken(token, env);
   if (!session?.userId) return null;
 
   const row = await env.DB.prepare(
-    'SELECT id, first_name, surname, name, username, phone, role, active FROM employees WHERE id = ?'
+    'SELECT id, first_name, surname, name, username, phone, role, status, active FROM employees WHERE id = ?'
   )
     .bind(session.userId)
     .first();
 
-  if (!row || !row.active || row.role !== 'Admin') return null;
+  const isActive = row && Boolean(row.active) && (row.status || 'Active') !== 'Left';
+  if (!isActive || !isPortalRole(row.role)) return null;
   return {
     id: row.id,
     firstName: row.first_name || '',
@@ -179,6 +184,7 @@ async function ensureSchema(db) {
       password TEXT DEFAULT '',
       phone TEXT DEFAULT '',
       role TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Active',
       active INTEGER NOT NULL DEFAULT 1,
       today_availability TEXT NOT NULL DEFAULT 'Available',
       weekly_avail TEXT NOT NULL DEFAULT '{}',
@@ -269,11 +275,14 @@ async function ensureSchema(db) {
   const migrations = [
     "ALTER TABLE employees ADD COLUMN first_name TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE employees ADD COLUMN surname TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE employees ADD COLUMN status TEXT NOT NULL DEFAULT 'Active'",
     "ALTER TABLE daily_runs ADD COLUMN driver_sign_in TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN driver_signed_in_by TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN offsider_sign_in TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN offsider_signed_in_by TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN signed_off_by TEXT DEFAULT ''",
+    "CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date)",
+    "CREATE INDEX IF NOT EXISTS idx_daily_issues_date ON daily_issues(issue_date)",
   ];
   for (const sql of migrations) {
     try {
@@ -281,6 +290,24 @@ async function ensureSchema(db) {
     } catch {
       /* already exists */
     }
+  }
+
+  // Ensure existing rows have a valid status and promote Jorge to Supervisor if no Supervisor exists yet
+  try {
+    await db.prepare(
+      "UPDATE employees SET status = CASE WHEN active = 1 THEN 'Active' ELSE 'Left' END WHERE status IS NULL OR status = ''"
+    ).run();
+
+    const supRow = await db.prepare(
+      "SELECT COUNT(*) AS count FROM employees WHERE role = 'Supervisor' AND active = 1 AND status != 'Left'"
+    ).first();
+    if ((supRow?.count ?? 0) === 0) {
+      await db.prepare(
+        "UPDATE employees SET role = 'Supervisor' WHERE active = 1 AND status != 'Left' AND (LOWER(username) = 'jorge' OR LOWER(first_name) = 'jorge' OR LOWER(name) LIKE 'jorge%')"
+      ).run();
+    }
+  } catch {
+    /* ignore */
   }
 }
 
@@ -290,7 +317,7 @@ async function ensureSchema(db) {
 async function handleAuthMe(request, env) {
   await ensureSchema(env.DB);
   const adminCountRow = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM employees WHERE role = 'Admin' AND active = 1"
+    "SELECT COUNT(*) AS count FROM employees WHERE role IN ('Supervisor', 'Admin') AND active = 1 AND status != 'Left'"
   ).first();
   const user = await getAuthenticatedAdmin(request, env);
   return json({
@@ -306,7 +333,7 @@ async function handleLogin(request, env) {
   const cleanUser = username.trim().toLowerCase();
 
   const row = await env.DB.prepare(
-    "SELECT * FROM employees WHERE role = 'Admin' AND active = 1 AND (LOWER(username) = ? OR LOWER(name) = ?) LIMIT 1"
+    "SELECT * FROM employees WHERE role IN ('Supervisor', 'Admin') AND active = 1 AND status != 'Left' AND (LOWER(username) = ? OR LOWER(name) = ?) LIMIT 1"
   )
     .bind(cleanUser, cleanUser)
     .first();
@@ -374,7 +401,7 @@ async function handleGetWorkspace(request, env) {
 
   const [empRes, trkRes, runRes, issRes, srvRes, offRes, planRes] = await env.DB.batch([
     env.DB.prepare(
-      'SELECT id, first_name, surname, name, username, phone, role, active, today_availability, weekly_avail, avail_note, CASE WHEN password != "" THEN 1 ELSE 0 END AS has_password FROM employees ORDER BY role ASC, name ASC'
+      'SELECT id, first_name, surname, name, username, phone, role, status, active, today_availability, weekly_avail, avail_note, CASE WHEN password != "" THEN 1 ELSE 0 END AS has_password FROM employees ORDER BY CASE role WHEN "Supervisor" THEN 0 WHEN "Admin" THEN 1 WHEN "Driver" THEN 2 ELSE 3 END ASC, name ASC'
     ),
     env.DB.prepare('SELECT * FROM trucks ORDER BY rego ASC'),
     env.DB.prepare('SELECT * FROM daily_runs WHERE run_date = ? ORDER BY rowid ASC').bind(dateIso),
@@ -388,6 +415,7 @@ async function handleGetWorkspace(request, env) {
     const parts = (r.name || '').trim().split(/\s+/);
     const firstName = r.first_name || parts[0] || '';
     const surname = r.surname || parts.slice(1).join(' ') || '';
+    const status = r.status || (r.active ? 'Active' : 'Left');
     return {
       id: r.id,
       firstName,
@@ -397,7 +425,8 @@ async function handleGetWorkspace(request, env) {
       hasPassword: Boolean(r.has_password),
       phone: r.phone || '',
       role: r.role,
-      active: Boolean(r.active),
+      status,
+      active: status === 'Active',
       todayAvailability: r.today_availability || 'Available',
       weeklyAvail: safeParse(r.weekly_avail, {
         Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: false,
@@ -522,11 +551,88 @@ async function handlePutWorkspace(request, env) {
 
   const targetDate = dateIso || new Date().toISOString().slice(0, 10);
 
-  // Preserve existing hashed passwords in D1 unless a newPassword was explicitly supplied
-  const existingPwRes = await env.DB.prepare('SELECT id, password FROM employees').all();
-  const existingPwMap = Object.fromEntries(
-    (existingPwRes.results || []).map((r) => [r.id, r.password || ''])
+  // Fetch existing employees to preserve hashed passwords AND enforce Supervisor-only privilege rules
+  const existingEmpRes = await env.DB.prepare('SELECT * FROM employees').all();
+  const existingEmpMap = Object.fromEntries(
+    (existingEmpRes.results || []).map((r) => [r.id, r])
   );
+  const callerIsSupervisor = admin.role === 'Supervisor';
+
+  // Build final employee list enforcing RBAC:
+  // Non-supervisor Admins cannot create/promote/demote/remove/mark-left/change-password of Supervisors or Admins
+  const incomingById = Object.fromEntries(employees.map((e) => [e.id, e]));
+  const finalEmployees = [];
+
+  for (const e of employees) {
+    const existing = existingEmpMap[e.id];
+    const incomingStatus = e.status || (e.active === false ? 'Left' : 'Active');
+
+    if (!callerIsSupervisor) {
+      if (existing && isPortalRole(existing.role)) {
+        // Regular Admins cannot alter Supervisor/Admin role, credentials, or Left/Active status
+        const exStatus = existing.status || (existing.active ? 'Active' : 'Left');
+        finalEmployees.push({
+          ...e,
+          role: existing.role,
+          username: existing.username || '',
+          status: exStatus,
+          active: exStatus === 'Active',
+          newPassword: '',
+          password: '',
+          _preservedPw: existing.password || '',
+        });
+        continue;
+      }
+      if (!existing && isPortalRole(e.role)) {
+        // Block non-supervisors from creating new Admin or Supervisor accounts
+        continue;
+      }
+      if (existing && !isPortalRole(existing.role) && isPortalRole(e.role)) {
+        // Block non-supervisors from promoting a Driver/Offsider to Admin/Supervisor
+        finalEmployees.push({
+          ...e,
+          role: existing.role,
+          username: '',
+          status: incomingStatus,
+          active: incomingStatus === 'Active',
+          newPassword: '',
+          password: '',
+        });
+        continue;
+      }
+    }
+
+    finalEmployees.push({
+      ...e,
+      status: incomingStatus,
+      active: incomingStatus === 'Active',
+      _preservedPw: existing?.password || '',
+    });
+  }
+
+  // If a non-supervisor tried to delete an existing Supervisor/Admin row, keep it intact
+  if (!callerIsSupervisor) {
+    for (const ex of existingEmpRes.results || []) {
+      if (isPortalRole(ex.role) && !incomingById[ex.id]) {
+        const exStatus = ex.status || (ex.active ? 'Active' : 'Left');
+        finalEmployees.push({
+          id: ex.id,
+          firstName: ex.first_name || '',
+          surname: ex.surname || '',
+          name: ex.name,
+          username: ex.username || '',
+          phone: ex.phone || '',
+          role: ex.role,
+          status: exStatus,
+          active: exStatus === 'Active',
+          todayAvailability: ex.today_availability || 'Available',
+          weeklyAvail: safeParse(ex.weekly_avail, {}),
+          availNote: ex.avail_note || '',
+          _preservedPw: ex.password || '',
+        });
+      }
+    }
+  }
 
   const stmts = [
     env.DB.prepare('DELETE FROM employees'),
@@ -537,16 +643,18 @@ async function handlePutWorkspace(request, env) {
     env.DB.prepare('DELETE FROM time_off_requests'),
   ];
 
-  for (const e of employees) {
+  for (const e of finalEmployees) {
     const fullName =
       e.name || `${e.firstName || ''} ${e.surname || ''}`.trim().toUpperCase();
+    const status = e.status === 'Left' ? 'Left' : 'Active';
+    const activeInt = status === 'Active' ? 1 : 0;
 
-    let pwToStore = existingPwMap[e.id] || '';
-    if (e.role !== 'Admin') {
+    let pwToStore = e._preservedPw || '';
+    if (!isPortalRole(e.role)) {
       pwToStore = '';
-    } else if (e.newPassword && e.newPassword.trim()) {
+    } else if (callerIsSupervisor && e.newPassword && e.newPassword.trim()) {
       pwToStore = await hashPassword(e.newPassword.trim());
-    } else if (!pwToStore && e.password && e.password.trim()) {
+    } else if (!pwToStore && callerIsSupervisor && e.password && e.password.trim()) {
       pwToStore = e.password.startsWith('pbkdf2$')
         ? e.password
         : await hashPassword(e.password.trim());
@@ -555,18 +663,19 @@ async function handlePutWorkspace(request, env) {
     stmts.push(
       env.DB.prepare(
         `INSERT INTO employees
-          (id, first_name, surname, name, username, password, phone, role, active, today_availability, weekly_avail, avail_note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (id, first_name, surname, name, username, password, phone, role, status, active, today_availability, weekly_avail, avail_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         e.id,
         e.firstName || '',
         e.surname || '',
         fullName,
-        e.role === 'Admin' ? e.username || '' : '',
+        isPortalRole(e.role) ? e.username || '' : '',
         pwToStore,
         e.phone || '',
         e.role,
-        e.active ? 1 : 0,
+        status,
+        activeInt,
         e.todayAvailability || 'Available',
         JSON.stringify(e.weeklyAvail || {}),
         e.availNote || ''

@@ -13,6 +13,7 @@ import {
   X,
   CheckCircle2,
   ShieldCheck,
+  Crown,
   Database,
   Cloud,
   RefreshCw,
@@ -26,6 +27,7 @@ import {
   isWorkableAvailability,
   getEffectiveAvailability,
   getInitials,
+  isSupervisorRole,
   getTodayIso,
   getTomorrowIso,
   formatIsoDateLong,
@@ -71,8 +73,8 @@ const PAGE_META = {
     subtitle: 'Service intervals, Rego & COI dates, and workshop bookings synced with fleet status.',
   },
   staff: {
-    title: 'Staff, Fleet & Admins',
-    subtitle: 'Manage employees, mobile numbers, 6T/8T/10T trucks, and Admin passwords.',
+    title: 'Staff, Fleet & Permissions',
+    subtitle: 'Manage Active & Left employees, mobile numbers, 6T/8T/10T trucks, and Supervisor/Admin access.',
   },
 };
 
@@ -638,7 +640,15 @@ export default function App() {
                 {currentUser.name}
               </div>
               <div className="text-[10.5px] text-sky-300/80 font-medium flex items-center gap-1 mt-0.5">
-                <ShieldCheck className="w-3 h-3" /> Administrator
+                {isSupervisorRole(currentUser.role) ? (
+                  <>
+                    <Crown className="w-3 h-3 text-sky-300" /> Supervisor
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-3 h-3" /> Administrator
+                  </>
+                )}
               </div>
             </div>
             <button
