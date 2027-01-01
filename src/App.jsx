@@ -3,6 +3,7 @@ import {
   ClipboardList,
   UserCheck,
   FileSpreadsheet,
+  ShieldAlert,
   Users,
   CalendarCheck,
   CalendarOff,
@@ -42,6 +43,7 @@ import LoginScreen from './components/LoginScreen';
 import RosterTab from './components/RosterTab';
 import YardKioskTab from './components/YardKioskTab';
 import EodReportTab from './components/EodReportTab';
+import IssuesTab from './components/IssuesTab';
 import EmployeeAvailabilityTab from './components/EmployeeAvailabilityTab';
 import RequestedOffTab from './components/RequestedOffTab';
 import TruckServiceTab from './components/TruckServiceTab';
@@ -57,8 +59,12 @@ const PAGE_META = {
     subtitle: 'Mark Drivers & Offsiders "Here" individually in the morning; sign off trucks together at EOD.',
   },
   eod: {
-    title: 'End of Day Report & Issues',
+    title: 'End of Day Report',
     subtitle: 'Live-synced EOD sheet, Admin issue tracking, and local PDF & Payroll CSV downloads.',
+  },
+  issues: {
+    title: 'Issues & Resolution Tracker',
+    subtitle: 'Log daily issues — open issues stay active across days until marked Resolved by the Supervisor.',
   },
   availability: {
     title: 'Employee Availability',
@@ -490,13 +496,16 @@ export default function App() {
     const nextIssues = [
       {
         id: `iss-${Date.now()}`,
+        issueDate: dateIso,
         timestamp: nowTime,
         truckRego: trk?.rego || 'GENERAL',
         category: 'Mid-Day Crew Swap',
         summary: `${oldEmp?.name || 'Crew'} pulled the pin (${roleLabel}) — covered by ${newEmp.name}`,
         handledBy: currentUser.name,
         handlerRole: currentUser.role,
-        status: 'Resolved',
+        status: 'Open',
+        resolvedBy: '',
+        resolvedAt: '',
         notes: `Source: ${sourceLabel}${useOldLoginCover && oldEmp ? ` · Login cover: ${oldEmp.name}` : ''}`,
       },
       ...issues,
@@ -648,25 +657,60 @@ export default function App() {
       minute: '2-digit',
     });
     updateIssues((prev) => [
-      { id: `iss-${Date.now()}`, timestamp: now, ...newIssue },
+      {
+        id: `iss-${Date.now()}`,
+        issueDate: newIssue.issueDate || dateIso,
+        timestamp: now,
+        ...newIssue,
+        status: 'Open',
+        resolvedBy: '',
+        resolvedAt: '',
+      },
       ...prev,
     ]);
   };
 
-  const toggleIssueStatus = (issueId) => {
+  const handleResolveIssue = (issueId) => {
     if (!currentUser) return;
+    if (!isSupervisorRole(currentUser.role)) {
+      showToast('Only the Supervisor can mark issues as Resolved.');
+      return;
+    }
+    const nowIso = new Date().toISOString();
     updateIssues((prev) =>
       prev.map((i) =>
         i.id === issueId
           ? {
               ...i,
-              status: i.status === 'Open' ? 'Resolved' : 'Open',
-              handledBy: currentUser.name,
-              handlerRole: currentUser.role,
+              status: 'Resolved',
+              resolvedBy: currentUser.name,
+              resolvedAt: nowIso,
             }
           : i
       )
     );
+    showToast(`Issue marked Resolved by ${currentUser.name} — moved to Resolved Issues.`);
+  };
+
+  const handleReopenIssue = (issueId) => {
+    if (!currentUser) return;
+    if (!isSupervisorRole(currentUser.role)) {
+      showToast('Only the Supervisor can reopen issues.');
+      return;
+    }
+    updateIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              status: 'Open',
+              resolvedBy: '',
+              resolvedAt: '',
+            }
+          : i
+      )
+    );
+    showToast('Issue reopened and moved back to Open Issues.');
   };
 
   if (!authChecked) {
@@ -726,10 +770,15 @@ export default function App() {
         },
         {
           id: 'eod',
-          label: 'EOD Report & Issues',
+          label: 'EOD Report',
           icon: FileSpreadsheet,
+        },
+        {
+          id: 'issues',
+          label: 'Issues Tracker',
+          icon: ShieldAlert,
           badge: openIssuesCount > 0 ? `${openIssuesCount}` : null,
-          badgeStyle: 'bg-sky-400/20 text-sky-200',
+          badgeStyle: 'bg-red-500/20 text-red-200',
         },
       ],
     },
@@ -1095,9 +1144,23 @@ export default function App() {
               trucks={trucks}
               issues={issues}
               addIssue={addIssue}
-              toggleIssueStatus={toggleIssueStatus}
+              onResolveIssue={handleResolveIssue}
+              onReopenIssue={handleReopenIssue}
               ecoTeam={ecoTeam}
               standby={standby}
+              currentUser={currentUser}
+              showToast={showToast}
+            />
+          )}
+          {activeTab === 'issues' && (
+            <IssuesTab
+              dateIso={dateIso}
+              dateLabel={dateLabel}
+              trucks={trucks}
+              issues={issues}
+              addIssue={addIssue}
+              onResolveIssue={handleResolveIssue}
+              onReopenIssue={handleReopenIssue}
               currentUser={currentUser}
               showToast={showToast}
             />

@@ -241,7 +241,9 @@ async function ensureSchema(db) {
       handler_role TEXT NOT NULL DEFAULT 'Admin',
       timestamp TEXT DEFAULT '',
       status TEXT NOT NULL DEFAULT 'Open',
-      notes TEXT DEFAULT ''
+      notes TEXT DEFAULT '',
+      resolved_by TEXT DEFAULT '',
+      resolved_at TEXT DEFAULT ''
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS service_bookings (
       id TEXT PRIMARY KEY,
@@ -283,6 +285,8 @@ async function ensureSchema(db) {
     "ALTER TABLE daily_runs ADD COLUMN offsider_signed_in_by TEXT DEFAULT ''",
     "ALTER TABLE daily_runs ADD COLUMN signed_off_by TEXT DEFAULT ''",
     "ALTER TABLE daily_plans ADD COLUMN roster_meta_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE daily_issues ADD COLUMN resolved_by TEXT DEFAULT ''",
+    "ALTER TABLE daily_issues ADD COLUMN resolved_at TEXT DEFAULT ''",
     "CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date)",
     "CREATE INDEX IF NOT EXISTS idx_daily_issues_date ON daily_issues(issue_date)",
   ];
@@ -407,7 +411,7 @@ async function handleGetWorkspace(request, env) {
     ),
     env.DB.prepare('SELECT * FROM trucks ORDER BY rego ASC'),
     env.DB.prepare('SELECT * FROM daily_runs WHERE run_date = ? ORDER BY rowid ASC').bind(dateIso),
-    env.DB.prepare('SELECT * FROM daily_issues WHERE issue_date = ? ORDER BY rowid DESC').bind(dateIso),
+    env.DB.prepare("SELECT * FROM daily_issues ORDER BY CASE status WHEN 'Open' THEN 0 ELSE 1 END, issue_date DESC, rowid DESC LIMIT 500"),
     env.DB.prepare('SELECT * FROM service_bookings ORDER BY date DESC, rowid DESC'),
     env.DB.prepare('SELECT * FROM time_off_requests ORDER BY start_date ASC, rowid DESC'),
     env.DB.prepare('SELECT * FROM daily_plans WHERE plan_date = ?').bind(dateIso),
@@ -481,6 +485,7 @@ async function handleGetWorkspace(request, env) {
 
   const issues = (issRes.results || []).map((r) => ({
     id: r.id,
+    issueDate: r.issue_date || dateIso,
     truckRego: r.truck_rego || '',
     category: r.category,
     summary: r.summary,
@@ -489,6 +494,8 @@ async function handleGetWorkspace(request, env) {
     timestamp: r.timestamp || '',
     status: r.status || 'Open',
     notes: r.notes || '',
+    resolvedBy: r.resolved_by || '',
+    resolvedAt: r.resolved_at || '',
   }));
 
   const serviceBookings = (srvRes.results || []).map((r) => ({
@@ -642,11 +649,17 @@ async function handlePutWorkspace(request, env) {
     }
   }
 
+  // Fetch existing issues to enforce Supervisor-only resolution on the backend
+  const existingIssRes = await env.DB.prepare('SELECT * FROM daily_issues').all();
+  const existingIssMap = Object.fromEntries(
+    (existingIssRes.results || []).map((r) => [r.id, r])
+  );
+
   const stmts = [
     env.DB.prepare('DELETE FROM employees'),
     env.DB.prepare('DELETE FROM trucks'),
     env.DB.prepare('DELETE FROM daily_runs WHERE run_date = ?').bind(targetDate),
-    env.DB.prepare('DELETE FROM daily_issues WHERE issue_date = ?').bind(targetDate),
+    env.DB.prepare('DELETE FROM daily_issues'),
     env.DB.prepare('DELETE FROM service_bookings'),
     env.DB.prepare('DELETE FROM time_off_requests'),
   ];
@@ -753,22 +766,42 @@ async function handlePutWorkspace(request, env) {
   }
 
   for (const i of issues) {
+    const existingIss = existingIssMap[i.id];
+    let finalStatus = i.status === 'Resolved' ? 'Resolved' : 'Open';
+    let finalResolvedBy = i.resolvedBy || '';
+    let finalResolvedAt = i.resolvedAt || '';
+
+    // Server-side RBAC: ONLY Supervisors can mark an issue as Resolved or reopen a Resolved issue!
+    if (!callerIsSupervisor) {
+      if (existingIss) {
+        finalStatus = existingIss.status || 'Open';
+        finalResolvedBy = existingIss.resolved_by || '';
+        finalResolvedAt = existingIss.resolved_at || '';
+      } else {
+        finalStatus = 'Open';
+        finalResolvedBy = '';
+        finalResolvedAt = '';
+      }
+    }
+
     stmts.push(
       env.DB.prepare(
         `INSERT INTO daily_issues
-          (id, issue_date, truck_rego, category, summary, handled_by, handler_role, timestamp, status, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (id, issue_date, truck_rego, category, summary, handled_by, handler_role, timestamp, status, notes, resolved_by, resolved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         i.id,
-        targetDate,
+        i.issueDate || existingIss?.issue_date || targetDate,
         i.truckRego || '',
         i.category,
         i.summary,
         i.handledBy,
         i.handlerRole || 'Admin',
         i.timestamp || '',
-        i.status || 'Open',
-        i.notes || ''
+        finalStatus,
+        i.notes || '',
+        finalResolvedBy,
+        finalResolvedAt
       )
     );
   }

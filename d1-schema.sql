@@ -70,7 +70,9 @@ CREATE TABLE IF NOT EXISTS daily_issues (
   handler_role TEXT NOT NULL DEFAULT 'Admin',
   timestamp TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'Open',
-  notes TEXT DEFAULT ''
+  notes TEXT DEFAULT '',
+  resolved_by TEXT DEFAULT '',
+  resolved_at TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS service_bookings (

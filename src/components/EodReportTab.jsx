@@ -9,12 +9,16 @@ import {
   Zap,
   FileDown,
   FolderDown,
+  CheckCircle2,
+  Lock,
+  RotateCcw,
 } from 'lucide-react';
 import {
   formatTime12,
   calcDurationHours,
   formatReturnsList,
   ISSUE_CATEGORIES,
+  isSupervisorRole,
 } from '../data/initialData';
 import { downloadExactEodPdf } from '../lib/eodPdf';
 import ReturnsBuilder from './ReturnsBuilder';
@@ -28,13 +32,16 @@ export default function EodReportTab({
   trucks,
   issues,
   addIssue,
-  toggleIssueStatus,
+  onResolveIssue,
+  onReopenIssue,
   ecoTeam,
   standby,
   currentUser,
   showToast,
 }) {
+  const isSupervisor = isSupervisorRole(currentUser?.role);
   const [editMode, setEditMode] = useState(false);
+  const [issueView, setIssueView] = useState('Open'); // 'Open' | 'Resolved'
   const [showNewIssue, setShowNewIssue] = useState(false);
   const [issueTruck, setIssueTruck] = useState(trucks[0]?.rego || 'GENERAL');
   const [issueCategory, setIssueCategory] = useState('Redel / Return');
@@ -49,10 +56,16 @@ export default function EodReportTab({
   const totalStops = runs.reduce((s, r) => s + (Number(r.stops) || 0), 0);
   const returnRows = runs.filter((r) => r.redelStatus !== 'CLEAN').length;
   const pendingCount = runs.filter((r) => !r.signedOff).length;
-  const openIssues = issues.filter((i) => i.status === 'Open').length;
 
+  // All unresolved issues stay visible across days; EOD PDF columns stay scoped to selected dateIso
+  const openIssuesList = issues.filter((i) => i.status !== 'Resolved');
+  const resolvedIssuesList = issues.filter((i) => i.status === 'Resolved');
+  const displayedIssues = issueView === 'Open' ? openIssuesList : resolvedIssuesList;
+  const openIssues = openIssuesList.length;
+
+  const dateIssues = issues.filter((i) => !i.issueDate || i.issueDate === dateIso);
   const handlersSummary = Object.entries(
-    issues.reduce((acc, iss) => {
+    dateIssues.reduce((acc, iss) => {
       acc[iss.handledBy] = (acc[iss.handledBy] || 0) + 1;
       return acc;
     }, {})
@@ -96,6 +109,7 @@ export default function EodReportTab({
     e.preventDefault();
     if (!issueSummary.trim()) return;
     addIssue({
+      issueDate: dateIso,
       truckRego: issueTruck || 'GENERAL',
       category: issueCategory,
       summary: issueSummary.trim(),
@@ -107,7 +121,8 @@ export default function EodReportTab({
     setIssueSummary('');
     setIssueNotes('');
     setShowNewIssue(false);
-    showToast(`Issue logged under ${currentUser.name}.`);
+    setIssueView('Open');
+    showToast(`Issue logged under ${currentUser.name} — stays Open until Supervisor resolves.`);
   };
 
   const handleDownloadPdf = async (chooseFolder = false) => {
@@ -253,6 +268,30 @@ export default function EodReportTab({
               <ShieldAlert className="w-4 h-4 text-red-600" />
               Daily Issues &amp; Admin Ownership ({openIssues} Open)
             </h3>
+            <div className="inline-flex items-center bg-slate-100/90 ring-1 ring-slate-200/70 p-0.5 rounded-xl text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setIssueView('Open')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                  issueView === 'Open'
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Open ({openIssues})
+              </button>
+              <button
+                type="button"
+                onClick={() => setIssueView('Resolved')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                  issueView === 'Resolved'
+                    ? 'bg-navy-800 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Resolved ({resolvedIssuesList.length})
+              </button>
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {handlersSummary.map(([name, count]) => (
                 <span
@@ -336,27 +375,35 @@ export default function EodReportTab({
           </form>
         )}
 
-        {issues.length === 0 ? (
+        {displayedIssues.length === 0 ? (
           <div className="p-5 text-xs text-slate-500">
-            No issues logged for {dateLabel}. Click <strong>Log Issue</strong> if any returns, gear issues, or swaps occur.
+            {issueView === 'Open'
+              ? 'No open issues! All issues have been resolved.'
+              : 'No resolved issues yet. Once the Supervisor marks an open issue as Resolved, it moves here.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">
-                  <th className="py-2.5 px-4">Truck</th>
+                  <th className="py-2.5 px-4">Date</th>
+                  <th className="py-2.5 px-3">Truck</th>
                   <th className="py-2.5 px-3">Category</th>
                   <th className="py-2.5 px-3">Issue &amp; Notes</th>
-                  <th className="py-2.5 px-3">Admin</th>
-                  <th className="py-2.5 px-3">Time</th>
-                  <th className="py-2.5 px-4 text-right">Status</th>
+                  <th className="py-2.5 px-3">Logged By</th>
+                  <th className="py-2.5 px-4 text-right">
+                    {issueView === 'Open' ? 'Action' : 'Resolved'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {issues.map((iss) => (
+                {displayedIssues.map((iss) => (
                   <tr key={iss.id}>
-                    <td className="py-2.5 px-4 font-black text-slate-900">{iss.truckRego}</td>
+                    <td className="py-2.5 px-4 whitespace-nowrap text-slate-600 tabular-nums">
+                      <div className="font-bold text-slate-800">{iss.issueDate || dateIso}</div>
+                      <div className="text-[10px] text-slate-400">{iss.timestamp}</div>
+                    </td>
+                    <td className="py-2.5 px-3 font-black text-slate-900">{iss.truckRego}</td>
                     <td className="py-2.5 px-3">
                       <span className="font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                         {iss.category}
@@ -371,18 +418,41 @@ export default function EodReportTab({
                         <UserCheck className="w-3 h-3" /> {iss.handledBy}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-500 tabular-nums">{iss.timestamp}</td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        onClick={() => toggleIssueStatus(iss.id)}
-                        className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] cursor-pointer ${
-                          iss.status === 'Resolved'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-100 text-red-800'
-                        }`}
-                      >
-                        {iss.status}
-                      </button>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      {issueView === 'Open' ? (
+                        isSupervisor ? (
+                          <button
+                            type="button"
+                            onClick={() => onResolveIssue(iss.id)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> Mark Resolved
+                          </button>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 font-bold text-[10.5px]"
+                            title="Only Supervisor can mark issues as Resolved"
+                          >
+                            <Lock className="w-3 h-3" /> Supervisor Only
+                          </span>
+                        )
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                            {iss.resolvedBy ? `Resolved · ${iss.resolvedBy}` : 'Resolved'}
+                          </span>
+                          {isSupervisor && (
+                            <button
+                              type="button"
+                              onClick={() => onReopenIssue(iss.id)}
+                              className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
+                              title="Reopen issue (Supervisor)"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -465,7 +535,7 @@ export default function EodReportTab({
                   const trk = truckById[r.truckId];
                   const drv = empById[r.driverId];
                   const off = empById[r.offsiderId];
-                  const truckIssues = issues.filter((i) => i.truckRego === trk?.rego);
+                  const truckIssues = dateIssues.filter((i) => i.truckRego === trk?.rego);
                   const handlerNames = [...new Set(truckIssues.map((i) => i.handledBy))];
 
                   return (

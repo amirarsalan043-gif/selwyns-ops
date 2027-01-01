@@ -138,7 +138,7 @@ export async function loadWorkspace(dateIso) {
       serviceBookings: shared.serviceBookings || [],
       timeOffRequests: shared.timeOffRequests || [],
       runs: day.runs || [],
-      issues: day.issues || [],
+      issues: Array.isArray(shared.issues) ? shared.issues : day.issues || [],
       ecoPlan: day.ecoPlan || { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' },
       standbyIds: day.standbyIds || [],
       rosterMeta: day.rosterMeta || { locked: false, savedBy: '', savedAt: '' },
@@ -164,12 +164,12 @@ export async function saveWorkspace(payload) {
     // local dev fallback
   }
 
-  // Local dev mirror
-  writeLocalShared({ employees, trucks, serviceBookings, timeOffRequests });
+  // Local dev mirror (issues stay shared across dates until resolved)
+  writeLocalShared({ employees, trucks, serviceBookings, timeOffRequests, issues });
   try {
     localStorage.setItem(
       `${LOCAL_DAY_PREFIX}${dateIso}`,
-      JSON.stringify({ runs, issues, ecoPlan, standbyIds, rosterMeta })
+      JSON.stringify({ runs, ecoPlan, standbyIds, rosterMeta })
     );
   } catch {
     // ignore
