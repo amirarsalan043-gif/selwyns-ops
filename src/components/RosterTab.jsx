@@ -1208,32 +1208,6 @@ export default function RosterTab({
                   </div>
                 ) : (
                   <>
-                    {/* Standby Recipient Pills */}
-                    <div className="space-y-1.5">
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                        Select Standby Employee ({standbyMembers.length})
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {standbyMembers.map((m) => {
-                          const active = activeStandbyEmp?.id === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setSelectedStandbyId(m.id)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                                active
-                                  ? 'bg-[#0D254F] text-white shadow-xs'
-                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                              }`}
-                            >
-                              {m.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
                     {/* Editable Standby Message Note */}
                     <div>
                       <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-1">
