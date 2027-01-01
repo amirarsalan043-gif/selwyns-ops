@@ -79,7 +79,7 @@ const PAGE_META = {
 };
 
 const DEFAULT_ECO_PLAN = { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' };
-const DEFAULT_ROSTER_META = { locked: false, savedBy: '', savedAt: '' };
+const DEFAULT_ROSTER_META = { locked: false, savedBy: '', savedAt: '', coveredIds: [] };
 
 export default function App() {
   const todayIso = getTodayIso();
@@ -396,6 +396,146 @@ export default function App() {
     showToast('Reverted to last saved roster.');
   };
 
+  // Morning Sign-In crew replacement ("pulled the pin"):
+  // Swaps employee on the run (so only cover gets paid in Payroll CSV), clears slot sign-in,
+  // removes cover from Eco/Standby pools, records cover in EOD STANDBY/COVERED (IN),
+  // optionally logs a 1-day Sick/Off record for pulled-pin person (EOD OUT), and logs Daily Issue.
+  const handleReplaceCrew = async ({
+    runId,
+    slot,
+    oldEmpId,
+    newEmpId,
+    sourceLabel,
+    markPulledPinOut = true,
+    useOldLoginCover = false,
+  }) => {
+    if (!currentUser || !runId || !newEmpId) return;
+    const targetRun = runs.find((r) => r.id === runId);
+    if (!targetRun) return;
+
+    const oldEmp = employees.find((e) => e.id === oldEmpId);
+    const newEmp = employees.find((e) => e.id === newEmpId);
+    const trk = trucks.find((t) => t.id === targetRun.truckId);
+    if (!newEmp) return;
+
+    const nextRuns = runs.map((r) => {
+      if (r.id !== runId) return r;
+      if (slot === 'driver') {
+        return {
+          ...r,
+          driverId: newEmpId,
+          driverSignIn: '',
+          driverSignedInBy: '',
+          signIn: r.offsiderSignIn || '',
+          loginOverride: useOldLoginCover && oldEmp ? oldEmp.name : r.loginOverride,
+          lastEditedBy: currentUser.name,
+        };
+      }
+      return {
+        ...r,
+        offsiderId: newEmpId,
+        offsiderSignIn: '',
+        offsiderSignedInBy: '',
+        lastEditedBy: currentUser.name,
+      };
+    });
+
+    // Remove covering employee from Eco Crew and free Standby so they aren't double-booked
+    const nextEcoPlan = {
+      ...DEFAULT_ECO_PLAN,
+      ...(ecoPlan || {}),
+      employeeIds: (ecoPlan?.employeeIds || []).filter((id) => id !== newEmpId),
+    };
+    const nextStandbyIds = (standbyIds || []).filter((id) => id !== newEmpId);
+
+    // Track covering employee in rosterMeta.coveredIds so EOD shows them in STANDBY / COVERED (IN)
+    const nextRosterMeta = {
+      ...DEFAULT_ROSTER_META,
+      ...(rosterMeta || {}),
+      coveredIds: [...new Set([...(rosterMeta?.coveredIds || []), newEmpId])],
+    };
+
+    // Optionally mark pulled-pin employee as Sick / Off for THIS date only (shows in EOD OUT, not tomorrow!)
+    let nextTimeOff = timeOffRequests;
+    if (markPulledPinOut && oldEmp) {
+      const alreadyLogged = timeOffRequests.some(
+        (req) =>
+          req.employeeId === oldEmp.id &&
+          req.startDate <= dateIso &&
+          (req.endDate || req.startDate) >= dateIso
+      );
+      if (!alreadyLogged) {
+        nextTimeOff = [
+          {
+            id: `off-${Date.now()}`,
+            employeeId: oldEmp.id,
+            employeeName: oldEmp.name,
+            startDate: dateIso,
+            endDate: dateIso,
+            reason: 'Sick / Medical',
+            notes: `Pulled the pin on ${trk?.rego || 'run'} — covered by ${newEmp.name}`,
+            addedBy: currentUser.name,
+          },
+          ...timeOffRequests,
+        ];
+      }
+    }
+
+    // Log Daily Issue so EOD Admin Ownership tracks who handled the replacement
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const roleLabel = slot === 'driver' ? 'Driver' : 'Offsider';
+    const nextIssues = [
+      {
+        id: `iss-${Date.now()}`,
+        timestamp: nowTime,
+        truckRego: trk?.rego || 'GENERAL',
+        category: 'Mid-Day Crew Swap',
+        summary: `${oldEmp?.name || 'Crew'} pulled the pin (${roleLabel}) — covered by ${newEmp.name}`,
+        handledBy: currentUser.name,
+        handlerRole: currentUser.role,
+        status: 'Resolved',
+        notes: `Source: ${sourceLabel}${useOldLoginCover && oldEmp ? ` · Login cover: ${oldEmp.name}` : ''}`,
+      },
+      ...issues,
+    ];
+
+    // Optimistic state update
+    setRuns(nextRuns);
+    setEcoPlan(nextEcoPlan);
+    setStandbyIds(nextStandbyIds);
+    setRosterMeta(nextRosterMeta);
+    setTimeOffRequests(nextTimeOff);
+    setIssues(nextIssues);
+
+    // Flush immediately to Cloudflare D1 so all Admins see the swap right away
+    dirtyVersionRef.current += 1;
+    const versionToSave = dirtyVersionRef.current;
+    clearTimeout(saveTimerRef.current);
+    const { source, error } = await saveWorkspace({
+      dateIso,
+      employees,
+      trucks,
+      runs: nextRuns,
+      ecoPlan: nextEcoPlan,
+      standbyIds: nextStandbyIds,
+      rosterMeta: nextRosterMeta,
+      issues: nextIssues,
+      serviceBookings,
+      timeOffRequests: nextTimeOff,
+    });
+    if (!error && savedVersionRef.current < versionToSave) {
+      savedVersionRef.current = versionToSave;
+    }
+    setStorageSource(source);
+    setDbError(error || '');
+    showToast(
+      `Replaced ${oldEmp?.name || roleLabel} with ${newEmp.name} on ${trk?.rego || 'run'} — Payroll & EOD updated.`
+    );
+  };
+
   // Auto-save ONLY when non-Roster local edits occurred
   useEffect(() => {
     if (!hydrated || !currentUser || !isDirty()) return;
@@ -441,7 +581,7 @@ export default function App() {
     ].filter(Boolean)
   );
 
-  // ONLY explicitly selected Standby employees (who are still active, available & not on a run/eco)
+  // Explicitly selected Standby employees + anyone who covered a pulled-pin shift today
   const selectedStandbyNames = (standbyIds || [])
     .map((id) => empById[id])
     .filter(
@@ -453,8 +593,12 @@ export default function App() {
     )
     .map((e) => e.name);
 
+  const coveredNames = (rosterMeta?.coveredIds || [])
+    .map((id) => empById[id]?.name)
+    .filter(Boolean);
+
   const standby = {
-    in: [...new Set(selectedStandbyNames)],
+    in: [...new Set([...selectedStandbyNames, ...coveredNames])],
     out: employees
       .filter((e) => {
         if (!e.active) return false;
@@ -925,10 +1069,15 @@ export default function App() {
           )}
           {activeTab === 'kiosk' && (
             <YardKioskTab
+              dateIso={dateIso}
               dateLabel={dateLabel}
               runs={runs}
               setRuns={updateRuns}
               onAtomicRunUpdated={handleAtomicRunUpdated}
+              onReplaceCrew={handleReplaceCrew}
+              ecoPlan={ecoPlan}
+              standbyIds={standbyIds}
+              timeOffRequests={timeOffRequests}
               employees={employees}
               trucks={trucks}
               addIssue={addIssue}
