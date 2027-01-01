@@ -400,7 +400,7 @@ export default function EodReportTab({
         <div className="grid grid-cols-1 md:grid-cols-12 bg-[#0D254F] text-white border-b-2 border-[#0D254F]">
           <div className="md:col-span-6 p-4 flex items-center gap-3.5">
             <img
-              src="/selwyns-icon.png"
+              src="/selwyns-icon.png?v=2"
               alt="Selwyns Transport"
               className="w-11 h-11 rounded-xl border border-white/20 shadow-xs object-cover shrink-0"
             />

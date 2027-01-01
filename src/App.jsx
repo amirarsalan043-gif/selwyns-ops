@@ -517,7 +517,7 @@ export default function App() {
       <aside className="no-print hidden lg:flex lg:w-64 xl:w-68 bg-[#0A1D3B] text-blue-100/80 flex-col shrink-0 border-r border-blue-950 sticky top-0 h-screen">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-white/10">
           <img
-            src="/selwyns-icon.png"
+            src="/selwyns-icon.png?v=2"
             alt="Selwyns Transport"
             className="w-9 h-9 rounded-xl border border-blue-400/30 shadow-md object-cover shrink-0"
           />
@@ -626,7 +626,7 @@ export default function App() {
             <div className="flex items-center justify-between pb-4 border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/selwyns-icon.png"
+                  src="/selwyns-icon.png?v=2"
                   alt="Selwyns Transport"
                   className="w-8 h-8 rounded-lg border border-blue-400/30 object-cover shrink-0"
                 />
