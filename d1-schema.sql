@@ -106,6 +106,15 @@ CREATE TABLE IF NOT EXISTS daily_plans (
   roster_meta_json TEXT NOT NULL DEFAULT '{}'
 );
 
+CREATE TABLE IF NOT EXISTS pinned_rosters (
+  day_key TEXT PRIMARY KEY,
+  runs_json TEXT NOT NULL DEFAULT '[]',
+  eco_json TEXT NOT NULL DEFAULT '{}',
+  standby_json TEXT NOT NULL DEFAULT '[]',
+  pinned_by TEXT DEFAULT '',
+  pinned_at TEXT DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_daily_runs_date ON daily_runs(run_date);
 CREATE INDEX IF NOT EXISTS idx_daily_issues_date ON daily_issues(issue_date);
 CREATE INDEX IF NOT EXISTS idx_service_bookings_date ON service_bookings(date DESC);

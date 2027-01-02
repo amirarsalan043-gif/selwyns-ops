@@ -12,6 +12,7 @@ import {
   Leaf,
   Users,
   X,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   formatTime12,
@@ -19,6 +20,9 @@ import {
   getInitials,
   isWorkableAvailability,
   getEffectiveAvailability,
+  getLateMinutes,
+  formatLateBadge,
+  getTodayIso,
 } from '../data/initialData';
 import { patchRunCheckin, patchRunDepart, patchRunSignoff } from '../lib/db';
 import ReturnsBuilder from './ReturnsBuilder';
@@ -112,6 +116,17 @@ export default function YardKioskTab({
   });
 
   const hereCount = rollCallPeople.filter((p) => Boolean(p.signedInTime)).length;
+  const nowHHMM = clock.slice(0, 5);
+  const isTodaySelected = dateIso === getTodayIso();
+  const lateSignedInCount = rollCallPeople.filter(
+    (p) => p.signedInTime && getLateMinutes(p.wave, p.signedInTime) >= 15
+  ).length;
+  const overdueNowCount = isTodaySelected
+    ? rollCallPeople.filter(
+        (p) => !p.signedInTime && getLateMinutes(p.wave, nowHHMM) >= 15
+      ).length
+    : 0;
+  const totalLateFlags = lateSignedInCount + overdueNowCount;
   const filteredRollCall = rollCallPeople.filter((p) => {
     const q = rollSearch.trim().toLowerCase();
     if (!q) return true;
@@ -202,6 +217,10 @@ export default function YardKioskTab({
 
   const renderRollCallCard = (p, isDriver) => {
     const isHere = Boolean(p.signedInTime);
+    const lateMins = isHere ? getLateMinutes(p.wave, p.signedInTime) : 0;
+    const isLateArrival = lateMins >= 15;
+    const overdueMins = !isHere && isTodaySelected ? getLateMinutes(p.wave, nowHHMM) : 0;
+    const isOverdueNow = overdueMins >= 15;
     const isPromptOpen = activeHereKey === p.key;
     const isReplaceOpen = activeReplaceKey === p.key;
     const groups = isReplaceOpen ? getReplacementGroups(p.emp.id) : [];
@@ -212,10 +231,14 @@ export default function YardKioskTab({
         key={p.key}
         onClick={() => !isHere && !isPromptOpen && !isReplaceOpen && openHerePrompt(p)}
         className={`rounded-xl border p-3 transition space-y-2.5 ${
-          isHere
+          isHere && isLateArrival
+            ? 'border-red-300 bg-red-50/70 ring-1 ring-red-200/70'
+            : isHere
             ? 'border-emerald-200 bg-emerald-50/70 ring-1 ring-emerald-200/60'
             : isPromptOpen || isReplaceOpen
             ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/15'
+            : isOverdueNow
+            ? 'border-red-300 bg-red-50/35 shadow-card hover:border-red-400 cursor-pointer'
             : 'border-slate-200/80 bg-white shadow-card hover:border-blue-400 hover:shadow-card-hover cursor-pointer'
         }`}
       >
@@ -223,7 +246,9 @@ export default function YardKioskTab({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
-                isHere
+                isHere && isLateArrival
+                  ? 'bg-red-600 text-white'
+                  : isHere
                   ? 'bg-emerald-600 text-white'
                   : isDriver
                   ? 'bg-[#0D254F] text-sky-300'
@@ -233,16 +258,26 @@ export default function YardKioskTab({
               {getInitials(p.emp.name)}
             </div>
             <div className="min-w-0">
-              <div className="font-extrabold text-xs text-slate-900 truncate">
-                {p.emp.name}
+              <div className="font-extrabold text-xs text-slate-900 truncate flex items-center gap-1.5">
+                <span className="truncate">{p.emp.name}</span>
+                {isLateArrival && (
+                  <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded-full bg-red-600 text-white shrink-0 inline-flex items-center gap-0.5">
+                    <AlertTriangle className="w-2.5 h-2.5" /> LATE {formatLateBadge(lateMins)}
+                  </span>
+                )}
+                {isOverdueNow && (
+                  <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 ring-1 ring-red-200 shrink-0 inline-flex items-center gap-0.5">
+                    <AlertTriangle className="w-2.5 h-2.5" /> LATE {formatLateBadge(overdueMins)}
+                  </span>
+                )}
               </div>
               <div className="text-[10.5px] font-bold text-slate-500">
                 Truck {p.truckRego} · {p.wave} ·{' '}
                 <span className="font-mono text-[9.5px] text-slate-400">{p.runId}</span>
               </div>
               {isHere && p.signedInBy && (
-                <div className="text-[10px] font-semibold text-emerald-700">
-                  Marked by {p.signedInBy}
+                <div className={`text-[10px] font-semibold ${isLateArrival ? 'text-red-700' : 'text-emerald-700'}`}>
+                  Marked by {p.signedInBy}{isLateArrival ? ` · Late for ${p.wave} wave` : ''}
                 </div>
               )}
             </div>
@@ -251,8 +286,19 @@ export default function YardKioskTab({
           <div className="shrink-0 text-right">
             {isHere ? (
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full tabular-nums">
-                  <CheckCircle2 className="w-3 h-3" /> {formatTime12(p.signedInTime)}
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-full tabular-nums ${
+                    isLateArrival
+                      ? 'text-red-800 bg-red-100 ring-1 ring-red-200'
+                      : 'text-emerald-800 bg-emerald-100'
+                  }`}
+                >
+                  {isLateArrival ? (
+                    <AlertTriangle className="w-3 h-3" />
+                  ) : (
+                    <CheckCircle2 className="w-3 h-3" />
+                  )}{' '}
+                  {formatTime12(p.signedInTime)}
                 </span>
                 <button
                   type="button"
@@ -638,6 +684,12 @@ export default function YardKioskTab({
           </div>
 
           <div className="flex items-center gap-3">
+            {totalLateFlags > 0 && (
+              <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-red-500/25 ring-1 ring-red-400/50 text-red-200 inline-flex items-center gap-1.5 tabular-nums">
+                <AlertTriangle className="w-3.5 h-3.5 text-red-300" />
+                {totalLateFlags} Late (+15m)
+              </span>
+            )}
             <span className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/10 ring-1 ring-white/15 text-sky-200 tabular-nums">
               {hereCount} / {rollCallPeople.length} Here
             </span>

@@ -273,6 +273,14 @@ async function ensureSchema(db) {
       standby_json TEXT NOT NULL DEFAULT '[]',
       roster_meta_json TEXT NOT NULL DEFAULT '{}'
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS pinned_rosters (
+      day_key TEXT PRIMARY KEY,
+      runs_json TEXT NOT NULL DEFAULT '[]',
+      eco_json TEXT NOT NULL DEFAULT '{}',
+      standby_json TEXT NOT NULL DEFAULT '[]',
+      pinned_by TEXT DEFAULT '',
+      pinned_at TEXT DEFAULT ''
+    )`),
   ]);
 
   const migrations = [
@@ -405,7 +413,7 @@ async function handleGetWorkspace(request, env) {
   const dateIso =
     url.searchParams.get('date') || new Date().toISOString().slice(0, 10);
 
-  const [empRes, trkRes, runRes, issRes, srvRes, offRes, planRes] = await env.DB.batch([
+  const [empRes, trkRes, runRes, issRes, srvRes, offRes, planRes, pinRes] = await env.DB.batch([
     env.DB.prepare(
       'SELECT id, first_name, surname, name, username, phone, role, status, active, today_availability, weekly_avail, avail_note, CASE WHEN password != "" THEN 1 ELSE 0 END AS has_password FROM employees ORDER BY CASE role WHEN "Supervisor" THEN 0 WHEN "Admin" THEN 1 WHEN "Driver" THEN 2 ELSE 3 END ASC, name ASC'
     ),
@@ -415,6 +423,7 @@ async function handleGetWorkspace(request, env) {
     env.DB.prepare('SELECT * FROM service_bookings ORDER BY date DESC, rowid DESC'),
     env.DB.prepare('SELECT * FROM time_off_requests ORDER BY start_date ASC, rowid DESC'),
     env.DB.prepare('SELECT * FROM daily_plans WHERE plan_date = ?').bind(dateIso),
+    env.DB.prepare('SELECT * FROM pinned_rosters'),
   ]);
 
   const employees = (empRes.results || []).map((r) => {
@@ -536,10 +545,22 @@ async function handleGetWorkspace(request, env) {
     savedAt: '',
   });
 
+  const pinnedRosters = {};
+  for (const r of pinRes.results || []) {
+    pinnedRosters[r.day_key] = {
+      dayKey: r.day_key,
+      runs: safeParse(r.runs_json, []),
+      ecoPlan: safeParse(r.eco_json, { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' }),
+      standbyIds: safeParse(r.standby_json, []),
+      pinnedBy: r.pinned_by || '',
+      pinnedAt: r.pinned_at || '',
+    };
+  }
+
   return json({
     dateIso,
     syncedAt: new Date().toISOString(),
-    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests, ecoPlan, standbyIds, rosterMeta },
+    data: { employees, trucks, runs, issues, serviceBookings, timeOffRequests, ecoPlan, standbyIds, rosterMeta, pinnedRosters },
   });
 }
 
@@ -1023,6 +1044,76 @@ async function handlePatchRun(runId, action, request, env) {
   return json({ error: 'Unknown run action' }, 400);
 }
 
+const VALID_WEEK_DAYS = new Set(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+
+async function handlePinnedRoster(dayKey, request, env) {
+  await ensureSchema(env.DB);
+  const admin = await getAuthenticatedAdmin(request, env);
+  if (!admin) return json({ error: 'Authentication required.' }, 401);
+  if (!VALID_WEEK_DAYS.has(dayKey)) {
+    return json({ error: 'Invalid weekday key. Expected Mon-Sun.' }, 400);
+  }
+
+  if (request.method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM pinned_rosters WHERE day_key = ?')
+      .bind(dayKey)
+      .run();
+    return json({ ok: true, dayKey });
+  }
+
+  if (request.method === 'PUT') {
+    const body = await request.json();
+    const cleanRuns = (Array.isArray(body.runs) ? body.runs : []).map((r) => ({
+      wave: r.wave || '6:00AM',
+      truckId: r.truckId || '',
+      driverId: r.driverId || '',
+      offsiderId: r.offsiderId || '',
+      loginOverride: r.loginOverride || '',
+      area: r.area || '',
+      volPct: Number(r.volPct) || 0,
+      stops: Number(r.stops) || 0,
+      adhoc: Boolean(r.adhoc),
+    }));
+    const cleanEco = body.ecoPlan || { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' };
+    const cleanStandby = Array.isArray(body.standbyIds) ? body.standbyIds : [];
+    const pinnedAt = new Date().toISOString();
+
+    await env.DB.prepare(
+      `INSERT INTO pinned_rosters (day_key, runs_json, eco_json, standby_json, pinned_by, pinned_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(day_key) DO UPDATE SET
+         runs_json = excluded.runs_json,
+         eco_json = excluded.eco_json,
+         standby_json = excluded.standby_json,
+         pinned_by = excluded.pinned_by,
+         pinned_at = excluded.pinned_at`
+    )
+      .bind(
+        dayKey,
+        JSON.stringify(cleanRuns),
+        JSON.stringify(cleanEco),
+        JSON.stringify(cleanStandby),
+        admin.name,
+        pinnedAt
+      )
+      .run();
+
+    return json({
+      ok: true,
+      pin: {
+        dayKey,
+        runs: cleanRuns,
+        ecoPlan: cleanEco,
+        standbyIds: cleanStandby,
+        pinnedBy: admin.name,
+        pinnedAt,
+      },
+    });
+  }
+
+  return json({ error: 'Method not allowed' }, 405);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1061,6 +1152,10 @@ export default {
         const runMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/(checkin|depart|signoff)$/);
         if (runMatch && request.method === 'PATCH') {
           return await handlePatchRun(decodeURIComponent(runMatch[1]), runMatch[2], request, env);
+        }
+        const pinMatch = url.pathname.match(/^\/api\/pinned-rosters\/([^/]+)$/);
+        if (pinMatch) {
+          return await handlePinnedRoster(decodeURIComponent(pinMatch[1]), request, env);
         }
         return json({ error: 'Not found' }, 404);
       } catch (err) {

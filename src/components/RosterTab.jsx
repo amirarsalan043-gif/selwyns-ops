@@ -21,9 +21,13 @@ import {
   Edit3,
   Unlock,
   RotateCcw,
+  Pin,
+  PinOff,
+  Download,
 } from 'lucide-react';
 import {
   WAVE_TIMES,
+  WEEK_DAYS,
   isWorkableAvailability,
   getEffectiveAvailability,
   getDayKeyFromIso,
@@ -51,6 +55,11 @@ export default function RosterTab({
   onSaveRoster,
   onStartEditRoster,
   onCancelEditRoster,
+  pinnedRosters = {},
+  pinningDay = false,
+  onPinRoster,
+  onLoadPinnedRoster,
+  onUnpinRoster,
   employees,
   trucks,
   standby,
@@ -585,6 +594,113 @@ export default function RosterTab({
                 {savingRoster ? 'Saving...' : 'Save & Lock Roster'}
               </button>
             </>
+          )}
+        </div>
+      </div>
+
+      {/* WEEKLY PINNED ROSTERS BAR (ALL 7 DAYS: MON-SUN) */}
+      <div className="bg-white rounded-2xl border border-slate-200/70 shadow-card px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200 flex items-center justify-center">
+              <Pin className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                Pinned Weekly Rosters
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">
+                  {Object.keys(pinnedRosters).length} / 7 days
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {pinnedRosters[dayKey]
+                  ? `${dayKey} pin saved by ${pinnedRosters[dayKey].pinnedBy || 'Admin'} (${pinnedRosters[dayKey].runs?.length || 0} runs) — click any pinned day to load & edit.`
+                  : `Pin this roster for ${dayKey} or click any pinned day to reuse it.`}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {WEEK_DAYS.map((day) => {
+              const pin = pinnedRosters[day];
+              const isCurrentWeekday = day === dayKey;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  disabled={!pin}
+                  onClick={() => pin && onLoadPinnedRoster?.(day)}
+                  title={
+                    pin
+                      ? `Click to load pinned ${day} roster (${pin.runs?.length || 0} runs)`
+                      : `No pinned roster for ${day} yet`
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition ${
+                    pin
+                      ? isCurrentWeekday
+                        ? 'bg-navy-800 text-white shadow-sm ring-2 ring-sky-400 cursor-pointer'
+                        : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 cursor-pointer'
+                      : isCurrentWeekday
+                      ? 'bg-slate-100 text-slate-500 ring-2 ring-blue-300/80 cursor-default'
+                      : 'bg-slate-50 text-slate-400 border border-slate-200/70 cursor-default'
+                  }`}
+                >
+                  {pin && (
+                    <Pin
+                      className={`w-3 h-3 ${isCurrentWeekday ? 'text-sky-300' : 'text-blue-600'}`}
+                    />
+                  )}
+                  <span>{day}</span>
+                  {pin && (
+                    <span
+                      className={`text-[9.5px] px-1 rounded tabular-nums ${
+                        isCurrentWeekday ? 'bg-white/20 text-sky-200' : 'bg-blue-200/70 text-blue-950'
+                      }`}
+                    >
+                      {pin.runs?.length || 0}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {pinnedRosters[dayKey] && (
+            <button
+              type="button"
+              onClick={() => onLoadPinnedRoster?.(dayKey)}
+              className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-700" />
+              Use {dayKey} Pin
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={pinningDay}
+            onClick={() => onPinRoster?.(dayKey)}
+            className="px-3 py-1.5 rounded-xl bg-navy-800 hover:bg-navy-700 shadow-sm shadow-navy-900/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            title={`Save current roster as reusable ${dayKey} template`}
+          >
+            <Pin className="w-3.5 h-3.5 text-sky-300" />
+            {pinningDay
+              ? 'Pinning...'
+              : pinnedRosters[dayKey]
+              ? `Update ${dayKey} Pin`
+              : `Pin ${dayKey} Roster`}
+          </button>
+          {pinnedRosters[dayKey] && (
+            <button
+              type="button"
+              disabled={pinningDay}
+              onClick={() => onUnpinRoster?.(dayKey)}
+              className="p-1.5 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 cursor-pointer disabled:opacity-50"
+              title={`Remove pinned ${dayKey} roster`}
+            >
+              <PinOff className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
       </div>

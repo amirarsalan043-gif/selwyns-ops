@@ -175,6 +175,55 @@ export function calcDurationHours(start, end) {
   return `${(mins / 60).toFixed(1)}h`;
 }
 
+export const LATE_THRESHOLD_MINUTES = 15;
+
+export function parseWaveMinutes(waveStr = '') {
+  const m = String(waveStr)
+    .trim()
+    .toUpperCase()
+    .match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const mins = parseInt(m[2], 10);
+  const ampm = m[3];
+  if (ampm === 'AM') {
+    if (h === 12) h = 0;
+  } else {
+    if (h !== 12) h += 12;
+  }
+  return h * 60 + mins;
+}
+
+export function parseHHMMMinutes(hhmm = '') {
+  if (!hhmm || !String(hhmm).includes(':')) return null;
+  const [hStr, mStr] = String(hhmm).split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+/**
+ * Returns minutes past wave time if >= threshold (default 15 mins), otherwise 0.
+ */
+export function getLateMinutes(waveStr, signInHHMM, threshold = LATE_THRESHOLD_MINUTES) {
+  const waveMins = parseWaveMinutes(waveStr);
+  const signMins = parseHHMMMinutes(signInHHMM);
+  if (waveMins === null || signMins === null) return 0;
+  const diff = signMins - waveMins;
+  return diff >= threshold ? diff : 0;
+}
+
+export function formatLateBadge(lateMins) {
+  if (!lateMins || lateMins <= 0) return '';
+  if (lateMins >= 60) {
+    const hrs = Math.floor(lateMins / 60);
+    const rem = lateMins % 60;
+    return rem > 0 ? `+${hrs}h ${rem}m` : `+${hrs}h`;
+  }
+  return `+${lateMins}m`;
+}
+
 export function isSupervisorRole(role) {
   return role === 'Supervisor';
 }

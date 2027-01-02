@@ -19,6 +19,8 @@ import {
   formatReturnsList,
   ISSUE_CATEGORIES,
   isSupervisorRole,
+  getLateMinutes,
+  formatLateBadge,
 } from '../data/initialData';
 import { downloadExactEodPdf } from '../lib/eodPdf';
 import ReturnsBuilder from './ReturnsBuilder';
@@ -56,6 +58,11 @@ export default function EodReportTab({
   const totalStops = runs.reduce((s, r) => s + (Number(r.stops) || 0), 0);
   const returnRows = runs.filter((r) => r.redelStatus !== 'CLEAN').length;
   const pendingCount = runs.filter((r) => !r.signedOff).length;
+  const lateCrewCount = runs.reduce((cnt, r) => {
+    const drvLate = getLateMinutes(r.wave, r.driverSignIn || r.signIn) >= 15 ? 1 : 0;
+    const offLate = getLateMinutes(r.wave, r.offsiderSignIn) >= 15 ? 1 : 0;
+    return cnt + drvLate + offLate;
+  }, 0);
 
   // All unresolved issues stay visible across days; EOD PDF columns stay scoped to selected dateIso
   const openIssuesList = issues.filter((i) => i.status !== 'Resolved');
@@ -152,7 +159,7 @@ export default function EodReportTab({
 
   const exportPayrollCsv = async (chooseFolder = false) => {
     const rows = [
-      ['Date', 'Role', 'Employee', 'FarEye Login', 'Truck', 'Wave', 'Sign In', 'Sign Off', 'Hours'],
+      ['Date', 'Role', 'Employee', 'FarEye Login', 'Truck', 'Wave', 'Sign In', 'Late (+15m)', 'Sign Off', 'Hours'],
     ];
     runs.forEach((r) => {
       const rego = truckById[r.truckId]?.rego || '';
@@ -160,15 +167,20 @@ export default function EodReportTab({
       const off = empById[r.offsiderId];
       const drvStart = r.driverSignIn || r.signIn || '';
       const offStart = r.offsiderSignIn || r.signIn || '';
+      const drvLate = getLateMinutes(r.wave, drvStart);
+      const offLate = getLateMinutes(r.wave, offStart);
       if (drv) {
         rows.push([
           dateLabel, 'Driver', drv.name, r.loginOverride || drv.name,
-          rego, r.wave, drvStart, r.endTrip || 'PENDING', calcDurationHours(drvStart, r.endTrip),
+          rego, r.wave, drvStart, drvLate >= 15 ? `LATE (${formatLateBadge(drvLate)})` : 'On Time',
+          r.endTrip || 'PENDING', calcDurationHours(drvStart, r.endTrip),
         ]);
       }
       if (off) {
         rows.push([
-          dateLabel, 'Offsider', off.name, '', rego, r.wave, offStart, r.endTrip || 'PENDING', calcDurationHours(offStart, r.endTrip),
+          dateLabel, 'Offsider', off.name, '', rego, r.wave, offStart,
+          offLate >= 15 ? `LATE (${formatLateBadge(offLate)})` : 'On Time',
+          r.endTrip || 'PENDING', calcDurationHours(offStart, r.endTrip),
         ]);
       }
     });
@@ -493,6 +505,12 @@ export default function EodReportTab({
               <strong>
                 {runs.length - pendingCount}/{runs.length}
               </strong>
+              {lateCrewCount > 0 && (
+                <>
+                  {' '}&nbsp;|&nbsp; Late:{' '}
+                  <strong className="text-red-300">{lateCrewCount}</strong>
+                </>
+              )}
             </div>
             <div>
               Issue Admins:{' '}
@@ -537,6 +555,11 @@ export default function EodReportTab({
                   const off = empById[r.offsiderId];
                   const truckIssues = dateIssues.filter((i) => i.truckRego === trk?.rego);
                   const handlerNames = [...new Set(truckIssues.map((i) => i.handledBy))];
+                  const drvStart = r.driverSignIn || r.signIn || '';
+                  const offStart = r.offsiderSignIn || '';
+                  const drvLateMins = getLateMinutes(r.wave, drvStart);
+                  const offLateMins = getLateMinutes(r.wave, offStart);
+                  const rowHasLate = drvLateMins >= 15 || offLateMins >= 15;
 
                   return (
                     <tr key={r.id}>
@@ -601,7 +624,11 @@ export default function EodReportTab({
                         {r.adhoc ? 'ADHOC' : `${r.volPct}% - ${r.stops} STOPS`}
                       </td>
 
-                      <td className="p-2 border border-slate-200 text-center tabular-nums">
+                      <td
+                        className={`p-2 border border-slate-200 text-center tabular-nums ${
+                          !editMode && rowHasLate ? 'bg-red-50/70' : ''
+                        }`}
+                      >
                         {editMode ? (
                           <div className="space-y-1">
                             <input
@@ -621,11 +648,29 @@ export default function EodReportTab({
                           </div>
                         ) : (
                           <div className="space-y-0.5">
-                            <div className="font-bold text-slate-900">
-                              {formatTime12(r.driverSignIn || r.signIn)}
+                            <div
+                              className={`font-bold flex items-center justify-center gap-1 flex-wrap ${
+                                drvLateMins >= 15 ? 'text-red-700' : 'text-slate-900'
+                              }`}
+                            >
+                              <span>{formatTime12(drvStart)}</span>
+                              {drvLateMins >= 15 && (
+                                <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-red-600 text-white leading-tight">
+                                  LATE {formatLateBadge(drvLateMins)}
+                                </span>
+                              )}
                             </div>
-                            <div className="text-slate-600 font-semibold">
-                              {formatTime12(r.offsiderSignIn)}
+                            <div
+                              className={`font-semibold flex items-center justify-center gap-1 flex-wrap ${
+                                offLateMins >= 15 ? 'text-red-700' : 'text-slate-600'
+                              }`}
+                            >
+                              <span>{formatTime12(offStart)}</span>
+                              {offLateMins >= 15 && (
+                                <span className="text-[8.5px] font-black px-1 py-0.2 rounded bg-red-600 text-white leading-tight">
+                                  LATE {formatLateBadge(offLateMins)}
+                                </span>
+                              )}
                             </div>
                             {r.signInSource === 'AUTO' && (r.driverSignIn || r.offsiderSignIn) && (
                               <span className="text-[9px] text-emerald-700 font-bold inline-flex items-center gap-0.5">

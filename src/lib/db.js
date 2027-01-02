@@ -142,6 +142,7 @@ export async function loadWorkspace(dateIso) {
       ecoPlan: day.ecoPlan || { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' },
       standbyIds: day.standbyIds || [],
       rosterMeta: day.rosterMeta || { locked: false, savedBy: '', savedAt: '' },
+      pinnedRosters: shared.pinnedRosters || {},
     },
     error: null,
   };
@@ -164,8 +165,16 @@ export async function saveWorkspace(payload) {
     // local dev fallback
   }
 
-  // Local dev mirror (issues stay shared across dates until resolved)
-  writeLocalShared({ employees, trucks, serviceBookings, timeOffRequests, issues });
+  // Local dev mirror (issues & pinnedRosters stay shared across dates)
+  const existingShared = readLocalShared();
+  writeLocalShared({
+    ...existingShared,
+    employees,
+    trucks,
+    serviceBookings,
+    timeOffRequests,
+    issues,
+  });
   try {
     localStorage.setItem(
       `${LOCAL_DAY_PREFIX}${dateIso}`,
@@ -226,4 +235,53 @@ export async function patchRunSignoff(runId, payload) {
     // local dev fallback
   }
   return { apiHandled: false, ok: true };
+}
+
+export async function savePinnedRoster(dayKey, payload) {
+  try {
+    const r = await fetchJson(`/api/pinned-rosters/${encodeURIComponent(dayKey)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (r.apiAvailable) {
+      if (r.ok) return { ok: true, pin: r.data.pin, source: 'cloudflare-d1' };
+      return { ok: false, error: r.data?.error || `HTTP ${r.status}` };
+    }
+  } catch {
+    // local dev fallback
+  }
+  const shared = readLocalShared();
+  const nextPin = {
+    dayKey,
+    runs: payload.runs || [],
+    ecoPlan: payload.ecoPlan || { wave: '6:00AM', employeeIds: [], truckIds: [], notes: '' },
+    standbyIds: payload.standbyIds || [],
+    pinnedBy: payload.pinnedBy || 'Admin',
+    pinnedAt: new Date().toISOString(),
+  };
+  writeLocalShared({
+    ...shared,
+    pinnedRosters: { ...(shared.pinnedRosters || {}), [dayKey]: nextPin },
+  });
+  return { ok: true, pin: nextPin, source: 'local' };
+}
+
+export async function deletePinnedRoster(dayKey) {
+  try {
+    const r = await fetchJson(`/api/pinned-rosters/${encodeURIComponent(dayKey)}`, {
+      method: 'DELETE',
+    });
+    if (r.apiAvailable) {
+      if (r.ok) return { ok: true, source: 'cloudflare-d1' };
+      return { ok: false, error: r.data?.error || `HTTP ${r.status}` };
+    }
+  } catch {
+    // local dev fallback
+  }
+  const shared = readLocalShared();
+  const nextPins = { ...(shared.pinnedRosters || {}) };
+  delete nextPins[dayKey];
+  writeLocalShared({ ...shared, pinnedRosters: nextPins });
+  return { ok: true, source: 'local' };
 }

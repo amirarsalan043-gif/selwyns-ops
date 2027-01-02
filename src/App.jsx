@@ -32,12 +32,15 @@ import {
   getTodayIso,
   getTomorrowIso,
   formatIsoDateLong,
+  generateRunId,
 } from './data/initialData';
 import {
   checkAuthSession,
   apiLogout,
   loadWorkspace,
   saveWorkspace,
+  savePinnedRoster,
+  deletePinnedRoster,
 } from './lib/db';
 import LoginScreen from './components/LoginScreen';
 import RosterTab from './components/RosterTab';
@@ -105,6 +108,8 @@ export default function App() {
   const [rosterEditing, setRosterEditing] = useState(false);
   const [rosterDirty, setRosterDirty] = useState(false);
   const [savingRoster, setSavingRoster] = useState(false);
+  const [pinnedRosters, setPinnedRosters] = useState({});
+  const [pinningDay, setPinningDay] = useState(false);
   const [issues, setIssues] = useState(INITIAL_ISSUES);
   const [serviceBookings, setServiceBookings] = useState(INITIAL_SERVICE_BOOKINGS);
   const [timeOffRequests, setTimeOffRequests] = useState([]);
@@ -296,6 +301,9 @@ export default function App() {
               ? { ...DEFAULT_ROSTER_META, ...data.rosterMeta }
               : DEFAULT_ROSTER_META
           );
+          if (data.pinnedRosters && typeof data.pinnedRosters === 'object') {
+            setPinnedRosters(data.pinnedRosters);
+          }
           if (Array.isArray(data.issues)) setIssues(data.issues);
           if (Array.isArray(data.serviceBookings)) setServiceBookings(data.serviceBookings);
           if (Array.isArray(data.timeOffRequests)) setTimeOffRequests(data.timeOffRequests);
@@ -400,6 +408,199 @@ export default function App() {
     setRosterDirty(false);
     refreshFromServer(dateIso, { quiet: true });
     showToast('Reverted to last saved roster.');
+  };
+
+  // Pin current roster as a reusable weekday template (all 7 days: Mon-Sun)
+  const handlePinRoster = async (dayKey) => {
+    if (!currentUser || !dayKey) return;
+    const hasAnything =
+      runs.length > 0 ||
+      (ecoPlan?.employeeIds?.length || 0) > 0 ||
+      (ecoPlan?.truckIds?.length || 0) > 0 ||
+      standbyIds.length > 0;
+    if (!hasAnything) {
+      showToast('Add at least one truck run, Eco Team, or Standby member before pinning.');
+      return;
+    }
+    setPinningDay(true);
+    try {
+      const res = await savePinnedRoster(dayKey, {
+        runs,
+        ecoPlan,
+        standbyIds,
+        pinnedBy: currentUser.name,
+      });
+      if (!res.ok) {
+        showToast(res.error || `Could not pin ${dayKey} roster.`);
+        return;
+      }
+      setPinnedRosters((prev) => ({ ...prev, [dayKey]: res.pin }));
+      showToast(`Pinned current roster as the ${dayKey} template (${res.pin.runs.length} runs).`);
+    } finally {
+      setPinningDay(false);
+    }
+  };
+
+  // Load any of the 7 pinned weekday templates into the selected roster date (filtering unavailable staff & workshop trucks!)
+  const handleLoadPinnedRoster = (sourceDayKey) => {
+    const pin = pinnedRosters?.[sourceDayKey];
+    if (!pin) {
+      showToast(`No pinned roster saved for ${sourceDayKey} yet.`);
+      return;
+    }
+    const hasCurrentData =
+      runs.length > 0 ||
+      (ecoPlan?.employeeIds?.length || 0) > 0 ||
+      standbyIds.length > 0;
+    if (hasCurrentData) {
+      const ok = window.confirm(
+        `Load the pinned ${sourceDayKey} roster into ${formatIsoDateLong(dateIso)}? You can edit it before clicking Save & Lock.`
+      );
+      if (!ok) return;
+    }
+
+    const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+    const trkMap = Object.fromEntries(trucks.map((t) => [t.id, t]));
+    let skippedStaff = 0;
+    let skippedTrucks = 0;
+
+    const isEmpUsable = (id) => {
+      if (!id) return false;
+      const e = empMap[id];
+      if (!e || !e.active) return false;
+      return isWorkableAvailability(getEffectiveAvailability(e, dateIso, timeOffRequests));
+    };
+
+    const usedEmpIds = new Set();
+    const usedTrkIds = new Set();
+
+    const loadedRuns = (pin.runs || []).map((r) => {
+      let truckId = '';
+      const trk = trkMap[r.truckId];
+      if (trk && trk.status === 'Available' && !usedTrkIds.has(trk.id)) {
+        truckId = trk.id;
+        usedTrkIds.add(trk.id);
+      } else if (r.truckId) {
+        skippedTrucks += 1;
+      }
+
+      let driverId = '';
+      if (isEmpUsable(r.driverId) && !usedEmpIds.has(r.driverId)) {
+        driverId = r.driverId;
+        usedEmpIds.add(r.driverId);
+      } else if (r.driverId) {
+        skippedStaff += 1;
+      }
+
+      let offsiderId = '';
+      if (isEmpUsable(r.offsiderId) && !usedEmpIds.has(r.offsiderId)) {
+        offsiderId = r.offsiderId;
+        usedEmpIds.add(r.offsiderId);
+      } else if (r.offsiderId) {
+        skippedStaff += 1;
+      }
+
+      return {
+        id: generateRunId(dateIso),
+        wave: r.wave || '6:00AM',
+        truckId,
+        driverId,
+        offsiderId,
+        loginOverride: r.loginOverride || '',
+        area: r.area || '',
+        volPct: Number(r.volPct) || 0,
+        stops: Number(r.stops) || 0,
+        adhoc: Boolean(r.adhoc),
+        signIn: '',
+        driverSignIn: '',
+        driverSignedInBy: '',
+        offsiderSignIn: '',
+        offsiderSignedInBy: '',
+        signInSource: '',
+        depart: '',
+        roadEnd: '',
+        roadSuburb: '',
+        endTrip: '',
+        endTripSource: '',
+        signedOffBy: '',
+        returns: [],
+        redelStatus: 'CLEAN',
+        redelText: 'CLEAN SHEET',
+        gearCheck: 'ON BOARD',
+        damage: 'N',
+        signedOff: false,
+        lastEditedBy: currentUser?.name || '',
+      };
+    });
+
+    const loadedEcoEmps = (pin.ecoPlan?.employeeIds || []).filter((id) => {
+      if (isEmpUsable(id) && !usedEmpIds.has(id)) {
+        usedEmpIds.add(id);
+        return true;
+      }
+      skippedStaff += 1;
+      return false;
+    });
+
+    const loadedEcoTrucks = (pin.ecoPlan?.truckIds || []).filter((id) => {
+      const trk = trkMap[id];
+      if (trk && trk.status !== 'In Workshop' && !usedTrkIds.has(id)) {
+        usedTrkIds.add(id);
+        return true;
+      }
+      skippedTrucks += 1;
+      return false;
+    });
+
+    const loadedStandby = (pin.standbyIds || []).filter((id) => {
+      if (isEmpUsable(id) && !usedEmpIds.has(id)) {
+        usedEmpIds.add(id);
+        return true;
+      }
+      skippedStaff += 1;
+      return false;
+    });
+
+    setRuns(loadedRuns);
+    setEcoPlan({
+      wave: pin.ecoPlan?.wave || '6:00AM',
+      employeeIds: loadedEcoEmps,
+      truckIds: loadedEcoTrucks,
+      notes: pin.ecoPlan?.notes || '',
+    });
+    setStandbyIds(loadedStandby);
+    setRosterEditing(true);
+    setRosterDirty(true);
+
+    const notes = [];
+    if (skippedStaff > 0) notes.push(`${skippedStaff} off/unavailable staff skipped`);
+    if (skippedTrucks > 0) notes.push(`${skippedTrucks} workshop/missing truck skipped`);
+    showToast(
+      `Loaded pinned ${sourceDayKey} roster (${loadedRuns.length} runs)${
+        notes.length ? ` — ${notes.join(', ')}` : ''
+      }. Edit if needed, then click Save & Lock.`
+    );
+  };
+
+  const handleUnpinRoster = async (dayKey) => {
+    if (!pinnedRosters?.[dayKey]) return;
+    if (!window.confirm(`Remove the pinned ${dayKey} roster template?`)) return;
+    setPinningDay(true);
+    try {
+      const res = await deletePinnedRoster(dayKey);
+      if (!res.ok) {
+        showToast(res.error || `Could not remove ${dayKey} pin.`);
+        return;
+      }
+      setPinnedRosters((prev) => {
+        const next = { ...prev };
+        delete next[dayKey];
+        return next;
+      });
+      showToast(`Removed pinned ${dayKey} roster template.`);
+    } finally {
+      setPinningDay(false);
+    }
   };
 
   // Morning Sign-In crew replacement ("pulled the pin"):
@@ -1108,6 +1309,11 @@ export default function App() {
               onSaveRoster={handleSaveRoster}
               onStartEditRoster={handleStartEditRoster}
               onCancelEditRoster={handleCancelEditRoster}
+              pinnedRosters={pinnedRosters}
+              pinningDay={pinningDay}
+              onPinRoster={handlePinRoster}
+              onLoadPinnedRoster={handleLoadPinnedRoster}
+              onUnpinRoster={handleUnpinRoster}
               employees={employees}
               trucks={trucks}
               standby={standby}
