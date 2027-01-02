@@ -82,8 +82,15 @@ async function verifyPassword(password, stored) {
   return { valid: timingSafeEqual(password, stored), needsUpgrade: true };
 }
 
+function getSessionSecret(env) {
+  if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
+    throw new Error('Server misconfigured: SESSION_SECRET is not set.');
+  }
+  return env.SESSION_SECRET;
+}
+
 async function signSessionToken(payloadObj, env) {
-  const secret = env.SESSION_SECRET || 'selwyns-ops-d1-31ead958-559f-4683-813d-c6e2e9039d9b';
+  const secret = getSessionSecret(env);
   const payloadB64 = btoa(JSON.stringify(payloadObj))
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
@@ -102,7 +109,7 @@ async function signSessionToken(payloadObj, env) {
 async function verifySessionToken(token, env) {
   if (!token || !token.includes('.')) return null;
   const [payloadB64, sigHex] = token.split('.');
-  const secret = env.SESSION_SECRET || 'selwyns-ops-d1-31ead958-559f-4683-813d-c6e2e9039d9b';
+  const secret = getSessionSecret(env);
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
